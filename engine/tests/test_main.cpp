@@ -453,6 +453,39 @@ void test_profiles_and_loudness() {
   check(natural_side >= strong_side, "natural keeps more side ambience");
 }
 
+void test_am_tone_loudness() {
+  constexpr int kSampleRate = 48000;
+  constexpr int kFrames = kSampleRate * 2;
+  std::vector<float> input(static_cast<size_t>(kFrames) * 2, 0.0f);
+  std::vector<float> center_input(static_cast<size_t>(kFrames), 0.0f);
+  for (int i = 0; i < kFrames; ++i) {
+    const float t = static_cast<float>(i) / static_cast<float>(kSampleRate);
+    const float envelope = 0.5f + 0.5f * std::sin(kTwoPi * 3.0f * t);
+    const float center = 0.5f * envelope * std::sin(kTwoPi * 440.0f * t);
+    const float side = 0.35f * std::sin(kTwoPi * 300.0f * t);
+    center_input[i] = center;
+    input[2 * i] = center + side;
+    input[2 * i + 1] = center - side;
+  }
+
+  const std::vector<float> output =
+      run_engine(input, kSampleRate, 2, 1.0f, 128, SAFI_PROFILE_BALANCED, 0.55f);
+  double mid_in_sum = 0.0;
+  double mid_out_sum = 0.0;
+  size_t count = 0;
+  for (size_t i = static_cast<size_t>(kSampleRate); i < static_cast<size_t>(kFrames); ++i) {
+    const double mid = 0.5 * (output[2 * i] + output[2 * i + 1]);
+    mid_in_sum += static_cast<double>(center_input[i]) * center_input[i];
+    mid_out_sum += mid * mid;
+    ++count;
+  }
+  const float mid_in = static_cast<float>(std::sqrt(mid_in_sum / count));
+  const float mid_out = static_cast<float>(std::sqrt(mid_out_sum / count));
+  std::printf("     am tone: mid %.4f -> %.4f (ratio %.2f)\n",
+              mid_in, mid_out, mid_in > 0.0f ? mid_out / mid_in : 0.0f);
+  check(mid_out > 0.5f * mid_in, "AM tone keeps its voice level under ducking");
+}
+
 void test_stationary_music_suppressed() {
   constexpr int kSampleRate = 48000;
   constexpr int kFrames = kSampleRate * 2;
@@ -586,6 +619,7 @@ int main() {
   test_latency();
   test_separation();
   test_profiles_and_loudness();
+  test_am_tone_loudness();
   test_stationary_music_suppressed();
   test_ducking_switch();
   test_mono_and_strength();

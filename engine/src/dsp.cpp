@@ -356,8 +356,15 @@ void process_hop(safi_dsp* dsp) {
   }
 
   const float voice_ratio = voice_energy / (mid_energy + safi::kEps);
+  float modulation_energy = 0.0f;
+  for (int k = 0; k < bins; ++k) {
+    const float mag = dsp->mag_mid[k];
+    modulation_energy += dsp->mod_mask[k] * mag * mag;
+  }
+  const float presence = modulation_energy / (mid_energy + safi::kEps);
   const float mid_rms = std::sqrt(mid_energy / static_cast<float>(safi::kFftSize));
-  const bool voice_present = voice_ratio > 0.22f && mid_rms > 0.001f;
+  const bool voice_present =
+      (presence > 0.2f || voice_ratio > 0.22f) && mid_rms > 0.001f;
   if (voice_present) {
     dsp->silence_hops = 0;
   } else if (dsp->silence_hops < 1000000) {
@@ -379,12 +386,6 @@ void process_hop(safi_dsp* dsp) {
     const float voice = dsp->mask_smooth[k] * dsp->mag_mid[k];
     speech_out_energy += voice * voice;
   }
-  float modulation_energy = 0.0f;
-  for (int k = 0; k < bins; ++k) {
-    const float mag = dsp->mag_mid[k];
-    modulation_energy += dsp->mod_mask[k] * mag * mag;
-  }
-  const float presence = modulation_energy / (mid_energy + safi::kEps);
   float target_makeup = 1.0f;
   if (presence > 0.2f && speech_out_energy > 1e-9f) {
     target_makeup = safi::clampf(
