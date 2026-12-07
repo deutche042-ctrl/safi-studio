@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.20)
 project(safi_studio_engine VERSION 0.1.0 LANGUAGES C CXX)
 
 option(SAFI_BUILD_TESTS "Build native unit tests" ON)
+option(SAFI_BUILD_BENCH "Build the native RTF benchmark" ON)
 option(SAFI_SANITIZE "Enable ASan/UBSan (native only)" OFF)
 option(SAFI_WERROR "Treat warnings in our code as errors" ON)
 
@@ -46,7 +47,8 @@ endfunction()
 
 set(SAFI_ENGINE_SOURCES
   src/dsp.cpp
-  src/fft_selftest.cpp)
+  src/fft_selftest.cpp
+  src/stft.cpp)
 
 if(EMSCRIPTEN)
   add_executable(safi_dsp_wasm ${SAFI_ENGINE_SOURCES})
@@ -87,8 +89,15 @@ else()
   if(SAFI_BUILD_TESTS)
     enable_testing()
     add_executable(safi_dsp_tests tests/test_main.cpp)
+    target_include_directories(safi_dsp_tests PRIVATE src)
     target_link_libraries(safi_dsp_tests PRIVATE safi_dsp)
     safi_strict_flags(safi_dsp_tests)
     add_test(NAME safi_dsp_native COMMAND safi_dsp_tests)
+  endif()
+
+  if(SAFI_BUILD_BENCH)
+    add_executable(safi_dsp_bench bench/bench_main.cpp)
+    target_link_libraries(safi_dsp_bench PRIVATE safi_dsp)
+    safi_strict_flags(safi_dsp_bench)
   endif()
 endif()

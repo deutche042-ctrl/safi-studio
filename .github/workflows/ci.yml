@@ -99,6 +99,12 @@ jobs:
       - name: Smoke test (optimized)
         run: node engine/tests/wasm_smoke.mjs build-wasm/safi_dsp.mjs
 
+      - name: WASM size budget (50 MB)
+        run: |
+          BYTES=$(stat -c%s build-wasm/safi_dsp.wasm)
+          echo "safi_dsp.wasm = ${BYTES} bytes"
+          test "$BYTES" -le 52428800
+
       - name: Upload WASM artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -106,6 +112,43 @@ jobs:
           path: |
             build-wasm/safi_dsp.mjs
             build-wasm/safi_dsp.wasm
+          if-no-files-found: error
+
+  bench:
+    name: bench
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build g++
+
+      - name: Configure (Release)
+        run: >
+          cmake -S engine -B build-bench -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DSAFI_SANITIZE=OFF
+          -DSAFI_BUILD_TESTS=OFF
+
+      - name: Build
+        run: cmake --build build-bench --parallel
+
+      - name: RTF budget (T1)
+        run: |
+          mkdir -p dist
+          ./build-bench/safi_dsp_bench | tee dist/bench.json
+
+      - name: Upload bench report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: bench
+          path: dist/bench.json
           if-no-files-found: error
 
   license:

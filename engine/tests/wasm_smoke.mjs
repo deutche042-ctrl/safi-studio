@@ -20,8 +20,7 @@ const jsPath = resolve(process.argv[2] ?? 'build-wasm/safi_dsp.mjs');
 const factory = (await import(pathToFileURL(jsPath).href)).default;
 const mod = await factory();
 
-const heap = () =>
-  mod.HEAPF32 ?? new Float32Array(mod.wasmMemory.buffer);
+const heap = () => mod.HEAPF32 ?? new Float32Array(mod.wasmMemory.buffer);
 
 check(typeof mod._safi_dsp_create === 'function', 'C ABI is exported');
 
@@ -30,7 +29,7 @@ check(dsp !== 0, 'create stereo 48 kHz');
 check(mod._safi_dsp_create(0, 2) === 0, 'create rejects invalid rate');
 check(mod._safi_dsp_hop_size() === 256, 'hop size is 256');
 check(mod._safi_dsp_fft_selftest() === 0, 'KISS FFT round-trip');
-check(mod._safi_dsp_latency_frames(dsp) === 0, 'latency is 0 before STFT');
+check(mod._safi_dsp_latency_frames(dsp) === 1024, 'latency is 1024 frames');
 
 const frames = 512;
 const channels = 2;
@@ -45,7 +44,7 @@ for (let i = 0; i < samples; i += 1) {
 }
 
 check(mod._safi_dsp_process(dsp, inPtr, outPtr, frames) === frames,
-  'process returns frame count');
+  'passthrough returns frame count');
 
 h = heap();
 const outBase = outPtr >> 2;
@@ -62,7 +61,7 @@ h = heap();
 h[inBase] = Number.NaN;
 h[inBase + 1] = Number.POSITIVE_INFINITY;
 check(mod._safi_dsp_process(dsp, inPtr, outPtr, frames) === frames,
-  'process sanitizes non-finite input');
+  'passthrough sanitizes non-finite input');
 h = heap();
 check(Number.isFinite(h[outBase]) && Number.isFinite(h[outBase + 1]),
   'non-finite samples become finite');
@@ -76,8 +75,32 @@ check(mod._safi_dsp_process(dsp, inPtr, outPtr, 65537) === -1,
 
 mod._safi_dsp_set_mode(dsp, 1);
 mod._safi_dsp_set_strength(dsp, 1.0);
-check(mod._safi_dsp_process(dsp, inPtr, outPtr, 128) === 128,
-  'QDSP mode processes in P1 shell');
+
+h = heap();
+for (let i = 0; i < samples; i += 1) {
+  const t = i / channels / 48000;
+  const value = 0.4 * Math.sin(2 * Math.PI * 440 * t);
+  h[inBase + i] = value;
+}
+
+let qdspOk = true;
+for (let block = 0; block < 40; block += 1) {
+  if (mod._safi_dsp_process(dsp, inPtr, outPtr, frames) !== frames) {
+    qdspOk = false;
+    break;
+  }
+}
+h = heap();
+let peak = 0;
+for (let i = 0; i < samples; i += 1) {
+  if (!Number.isFinite(h[outBase + i])) {
+    qdspOk = false;
+    break;
+  }
+  peak = Math.max(peak, Math.abs(h[outBase + i]));
+}
+check(qdspOk, 'QDSP processes frames and stays finite');
+check(peak > 1e-3, 'QDSP output is not silent after warm-up');
 
 mod._free(inPtr);
 mod._free(outPtr);
