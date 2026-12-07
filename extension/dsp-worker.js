@@ -8,6 +8,7 @@ const IDX_OUT_WRITE = 2;
 const IDX_OUT_READ = 3;
 const IDX_RUNNING = 4;
 const IDX_FAULT = 6;
+const IDX_HEARTBEAT = 7;
 
 const CAPACITY = 32768;
 const MASK = CAPACITY - 1;
@@ -109,6 +110,7 @@ function loop() {
       outWrite += BLOCK;
       Atomics.store(idx, IDX_IN_READ, inRead);
       Atomics.store(idx, IDX_OUT_WRITE, outWrite);
+      Atomics.add(idx, IDX_HEARTBEAT, 1);
     } else {
       Atomics.wait(ctrl, 0, 0, 3);
     }

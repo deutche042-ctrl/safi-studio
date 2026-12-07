@@ -11,6 +11,7 @@ export const IDX = Object.freeze({
   RUNNING: 4,
   OVERFLOW: 5,
   FAULT: 6,
+  HEARTBEAT: 7,
 });
 
 export function sharedMemoryAvailable() {
@@ -138,6 +139,9 @@ export async function createPipeline({
         overflow: Atomics.load(idx, IDX.OVERFLOW),
         fault: Atomics.load(idx, IDX.FAULT),
       };
+    },
+    heartbeat() {
+      return Atomics.load(idx, IDX.HEARTBEAT);
     },
   };
 }

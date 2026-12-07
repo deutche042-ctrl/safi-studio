@@ -28,6 +28,7 @@ REQUIRED_FILES = [
     "shared/protocol.js",
     "shared/state-machine.js",
     "shared/pipeline.js",
+    "shared/controller.js",
 ]
 REMOTE_URL = re.compile(r"https?://", re.IGNORECASE)
 
