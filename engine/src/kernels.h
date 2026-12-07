@@ -29,23 +29,52 @@ inline float clampf(float value, float low, float high) noexcept {
   return value;
 }
 
-/* Median of up to 31 values, using insertion sort on a stack copy. */
+/*
+ * Median of up to 31 values via Hoare quickselect on a stack copy.
+ * Exact (no approximation), ~2-3x fewer comparisons than insertion sort in
+ * the HPSS hot path.
+ */
 inline float median_values(const float* values, int count) noexcept {
   if (count <= 0) {
     return 0.0f;
   }
   const int n = count > kMedianSpan ? kMedianSpan : count;
+  const int target = n / 2;
   float tmp[kMedianSpan];
   for (int i = 0; i < n; ++i) {
-    const float x = values[i];
-    int j = i - 1;
-    while (j >= 0 && tmp[j] > x) {
-      tmp[j + 1] = tmp[j];
-      --j;
-    }
-    tmp[j + 1] = x;
+    tmp[i] = values[i];
   }
-  return tmp[n / 2];
+
+  int low = 0;
+  int high = n - 1;
+  while (low < high) {
+    const float pivot = tmp[(low + high) / 2];
+    int i = low;
+    int j = high;
+    while (i <= j) {
+      while (tmp[i] < pivot) {
+        ++i;
+      }
+      while (tmp[j] > pivot) {
+        --j;
+      }
+      if (i <= j) {
+        const float swap = tmp[i];
+        tmp[i] = tmp[j];
+        tmp[j] = swap;
+        ++i;
+        --j;
+      }
+    }
+    if (target <= j) {
+      high = j;
+    } else if (target >= i) {
+      low = i;
+    } else {
+      break;
+    }
+  }
+  return tmp[target];
 }
 
 /* Center mask: pan gaussian * magnitude coherence^gamma * phase term^eta. */
