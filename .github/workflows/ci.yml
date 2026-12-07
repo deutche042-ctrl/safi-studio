@@ -93,7 +93,7 @@ jobs:
         run: |
           WASM_OPT="${EMSDK:-$HOME/emsdk}/upstream/bin/wasm-opt"
           if [ ! -x "$WASM_OPT" ]; then WASM_OPT="$(command -v wasm-opt)"; fi
-          "$WASM_OPT" --enable-simd -O3 build-wasm/safi_dsp.wasm -o build-wasm/safi_dsp.opt.wasm
+          "$WASM_OPT" --all-features -O3 build-wasm/safi_dsp.wasm -o build-wasm/safi_dsp.opt.wasm
           mv build-wasm/safi_dsp.opt.wasm build-wasm/safi_dsp.wasm
 
       - name: Smoke test (optimized)
