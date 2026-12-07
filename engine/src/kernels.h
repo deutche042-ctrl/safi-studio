@@ -152,6 +152,32 @@ inline float music_weight(float hz, float scale) noexcept {
   return scaled > 0.98f ? 0.98f : (scaled < 0.0f ? 0.0f : scaled);
 }
 
+/*
+ * Wiener suppression strength gamma per frequency for keep = V^2/(V^2+(g*B)^2).
+ * Larger gamma removes more music; bass is safest to remove, the consonant
+ * band (2-8 kHz) is held back to protect speech.
+ */
+inline float music_gamma(float hz, float scale) noexcept {
+  constexpr float kPoints[8] = {0.0f,    120.0f, 500.0f,  2000.0f,
+                                6000.0f, 9000.0f, 12000.0f, 24000.0f};
+  constexpr float kGamma[8] = {3.5f, 3.3f, 3.0f, 2.5f, 2.2f, 2.0f, 1.8f, 1.6f};
+  float value = kGamma[7];
+  if (hz <= kPoints[0]) {
+    value = kGamma[0];
+  } else {
+    for (int i = 1; i < 8; ++i) {
+      if (hz <= kPoints[i]) {
+        const float span = kPoints[i] - kPoints[i - 1];
+        const float t = span > 0.0f ? (hz - kPoints[i - 1]) / span : 0.0f;
+        value = kGamma[i - 1] + t * (kGamma[i] - kGamma[i - 1]);
+        break;
+      }
+    }
+  }
+  const float scaled = value * scale;
+  return scaled < 0.5f ? 0.5f : (scaled > 8.0f ? 8.0f : scaled);
+}
+
 /* Percussive-removal weight: drums dominate low/mid, less so up high. */
 inline float percussive_weight(float hz) noexcept {
   constexpr float kPoints[7] = {0.0f, 300.0f, 800.0f, 2000.0f,

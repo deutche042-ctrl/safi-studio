@@ -113,22 +113,22 @@ namespace {
 void apply_profile(safi_dsp* dsp, int32_t profile) {
   switch (profile) {
     case SAFI_PROFILE_STRONG_MUSIC:
-      dsp->mod_weight = 0.15f;
-      dsp->gate_floor = 0.06f;
-      dsp->side_scale = 0.70f;
-      dsp->music_scale = 1.15f;
+      dsp->mod_weight = 0.08f;   /* speech guard floor */
+      dsp->gate_floor = 0.03f;
+      dsp->side_scale = 0.85f;
+      dsp->music_scale = 1.25f;  /* gamma scale */
       break;
     case SAFI_PROFILE_NATURAL:
-      dsp->mod_weight = 0.75f;
-      dsp->gate_floor = 0.18f;
-      dsp->side_scale = 1.50f;
-      dsp->music_scale = 0.75f;
+      dsp->mod_weight = 0.30f;
+      dsp->gate_floor = 0.08f;
+      dsp->side_scale = 1.10f;
+      dsp->music_scale = 0.80f;
       break;
     case SAFI_PROFILE_BALANCED:
     default:
       profile = SAFI_PROFILE_BALANCED;
-      dsp->mod_weight = 0.35f;
-      dsp->gate_floor = 0.10f;
+      dsp->mod_weight = 0.15f;
+      dsp->gate_floor = 0.05f;
       dsp->side_scale = 1.0f;
       dsp->music_scale = 1.0f;
       break;
@@ -359,36 +359,33 @@ void process_hop(safi_dsp* dsp) {
   }
 
   float voice_energy = 0.0f;
-  float speech_in_energy = 0.0f;
   float mask_sum = 0.0f;
   for (int k = 0; k < bins; ++k) {
     const float hz =
         static_cast<float>(k) * sample_rate / static_cast<float>(safi::kFftSize);
     const float harm = safi::hpss_mask(dsp->time_median[k], dsp->freq_median[k]);
     const float percussion = (1.0f - harm) * safi::percussive_weight(hz);
-    /* Modulation only slightly discounts the music decision: a strong guard
-       here would let rhythmic music through and lower SIR in mixed cases. */
-    const float protect = 1.0f - 0.15f * dsp->mod_mask[k];
-    const float w = safi::music_weight(hz, dsp->music_scale);
+    const float gamma = safi::music_gamma(hz, dsp->music_scale);
+    const float guard = dsp->mod_weight * dsp->mod_mask[k];
 
-    /* Mid: music mask = how stationary or percussive the bin is. */
+    /* Mid: Wiener suppression against the long-window music bed. Strong peaks
+       (speech attacks) survive; anything close to the bed (music) is removed. */
     const float mag = dsp->mag_mid[k];
     const float b = dsp->bg_mid[k];
-    float stationary = 0.0f;
+    float target = 1.0f;
     if (b > safi::kEps) {
-      const float hi = mag > b ? mag : b;
-      const float lo = mag > b ? b : mag;
-      stationary = lo / (hi + safi::kEps);
+      const float gb = gamma * b;
+      target = (mag * mag) / (mag * mag + gb * gb + safi::kEps);
     }
-    float musicmask = stationary > percussion ? stationary : percussion;
-    musicmask *= protect;
-    speech_in_energy += mag * mag * (1.0f - musicmask);
-    float target = 1.0f - w * musicmask;
+    target *= (1.0f - 0.45f * percussion);
+    if (target < guard) {
+      target = guard;
+    }
     if (dsp->transient_hold > 0 && hz < 500.0f) {
       /* Kick/bass attacks are low, tonal and transient: neither the long
          median nor HPSS percussion catches them. Speech has almost no
          sub-500 Hz attack energy, so suppressing it here is safe. */
-      target *= 0.3f;
+      target *= 0.4f;
     }
     if (target < dsp->gate_floor) {
       target = dsp->gate_floor;
@@ -405,23 +402,21 @@ void process_hop(safi_dsp* dsp) {
     }
     dsp->mask_smooth[k] = smoothed;
 
-    /* Side: drop sustained side music, keep non-stationary speech space. */
+    /* Side: same Wiener suppression against the side band's own music bed. */
     const float side_mag = dsp->mag_side[k];
     const float bs = dsp->bg_side[k];
-    float side_stationary = 0.0f;
+    float side_target = 1.0f;
     if (bs > safi::kEps) {
-      const float hi2 = side_mag > bs ? side_mag : bs;
-      const float lo2 = side_mag > bs ? bs : side_mag;
-      side_stationary = lo2 / (hi2 + safi::kEps);
+      const float gbs = gamma * bs;
+      side_target =
+          (side_mag * side_mag) / (side_mag * side_mag + gbs * gbs + safi::kEps);
     }
-    float side_music = side_stationary;
-    const float side_percussion = 0.5f * percussion;
-    if (side_percussion > side_music) {
-      side_music = side_percussion;
+    side_target *= (1.0f - 0.225f * percussion);
+    if (side_target < guard) {
+      side_target = guard;
     }
-    float side_target = 1.0f - w * side_music;
     if (dsp->transient_hold > 0 && hz < 500.0f) {
-      side_target *= 0.3f;
+      side_target *= 0.4f;
     }
     if (side_target < dsp->gate_floor) {
       side_target = dsp->gate_floor;
@@ -473,25 +468,10 @@ void process_hop(safi_dsp* dsp) {
   dsp->duck_gain =
       duck_coeff * dsp->duck_gain + (1.0f - duck_coeff) * duck_target;
 
-  /* Level matching: restore the voice to its input level instead of letting
-     suppression turn into a volume drop. Applied to the mid path only so the
-     side attenuation is preserved. */
-  float speech_out_energy = 0.0f;
-  for (int k = 0; k < bins; ++k) {
-    const float voice = dsp->mask_smooth[k] * dsp->mag_mid[k];
-    speech_out_energy += voice * voice;
-  }
-  float target_makeup = 1.0f;
-  if (presence > 0.05f && speech_in_energy > 1e-9f &&
-      speech_out_energy > 1e-9f) {
-    /* Restore only the speech-like part of the mid, so the music mask is not
-       partially undone by loudness matching. */
-    target_makeup = safi::clampf(
-        std::sqrt(speech_in_energy / speech_out_energy), 1.0f, 2.5f);
-  }
+  /* No loudness makeup: the Wiener mask already keeps speech peaks, and any
+     makeup applied to the whole mid would partly undo the music removal. */
   const float makeup_coeff = safi::one_pole_coeff(hop_seconds, 0.30f);
-  dsp->makeup =
-      makeup_coeff * dsp->makeup + (1.0f - makeup_coeff) * target_makeup;
+  dsp->makeup = makeup_coeff * dsp->makeup + (1.0f - makeup_coeff) * 1.0f;
 
   for (int k = 0; k < bins; ++k) {
     const float mid_gain = dsp->mask_smooth[k] * dsp->makeup;

@@ -99,6 +99,28 @@ bool all_finite(const std::vector<float>& data) {
   return true;
 }
 
+/* Speech-like gate: short bursts with pauses (~36% duty). The long-term
+ * per-bin median (the music-bed estimate) stays low for intermittent speech,
+ * unlike a continuous tone. */
+float speech_gate(int sample_rate, int frame) {
+  const float period = 0.5f;
+  const float on = 0.18f;
+  const float ramp = 0.02f;
+  const float t = std::fmod(static_cast<float>(frame) /
+                                static_cast<float>(sample_rate),
+                            period);
+  if (t < ramp) {
+    return t / ramp;
+  }
+  if (t < on) {
+    return 1.0f;
+  }
+  if (t < on + ramp) {
+    return (on + ramp - t) / ramp;
+  }
+  return 0.0f;
+}
+
 void test_create_and_destroy() {
   check(safi_dsp_create(0, 2) == nullptr, "create rejects 0 Hz");
   check(safi_dsp_create(7999, 1) == nullptr, "create rejects < 8 kHz");
@@ -263,6 +285,12 @@ void test_music_kernels() {
   check(safi::music_weight(60.0f, 5.0f) <= 0.98f,
         "music weight stays bounded when scaled");
 
+  check(safi::music_gamma(60.0f, 1.0f) > 3.0f,
+        "music gamma is strong in the bass");
+  check(safi::music_gamma(5000.0f, 1.0f) < 2.5f,
+        "music gamma is gentler over consonants");
+  check(safi::music_gamma(5000.0f, 4.0f) <= 8.0f,
+        "music gamma stays bounded when scaled");
   check(safi::percussive_weight(100.0f) > 0.9f,
         "percussive weight is high for drums");
   check(safi::percussive_weight(24000.0f) < 0.3f,
@@ -353,9 +381,9 @@ void test_separation() {
 
   for (int i = 0; i < kFrames; ++i) {
     const float t = static_cast<float>(i) / static_cast<float>(kSampleRate);
-    const float envelope = 0.5f + 0.5f * std::sin(kTwoPi * 3.0f * t);
+    const float gate = speech_gate(kSampleRate, i);
     const float center =
-        0.35f * envelope * (std::sin(kTwoPi * 440.0f * t) +
+        0.35f * gate * (std::sin(kTwoPi * 440.0f * t) +
                             0.5f * std::sin(kTwoPi * 880.0f * t));
     const float side = 0.35f * std::sin(kTwoPi * 300.0f * t);
     center_input[i] = center;
@@ -391,7 +419,7 @@ void test_separation() {
 
   std::printf("     separation: mid %.4f -> %.4f, side %.4f -> %.4f\n",
               mid_in_rms, mid_out_rms, side_in_rms, side_out_rms);
-  check(side_out_rms < 0.35f * side_in_rms, "side music is attenuated");
+  check(side_out_rms < 0.25f * side_in_rms, "side music is strongly attenuated");
   check(mid_out_rms > 0.30f * mid_in_rms, "center speech is preserved");
   check(all_finite(output), "separation output is finite");
 }
@@ -431,9 +459,9 @@ void test_profiles_and_loudness() {
 
   for (int i = 0; i < kFrames; ++i) {
     const float t = static_cast<float>(i) / static_cast<float>(kSampleRate);
-    const float envelope = 0.5f + 0.5f * std::sin(kTwoPi * 3.0f * t);
+    const float gate = speech_gate(kSampleRate, i);
     const float center =
-        0.35f * envelope * (std::sin(kTwoPi * 440.0f * t) +
+        0.35f * gate * (std::sin(kTwoPi * 440.0f * t) +
                             0.5f * std::sin(kTwoPi * 880.0f * t));
     const float side = 0.35f * std::sin(kTwoPi * 300.0f * t);
     center_input[i] = center;
@@ -505,8 +533,8 @@ void test_am_tone_loudness() {
   std::vector<float> center_input(static_cast<size_t>(kFrames), 0.0f);
   for (int i = 0; i < kFrames; ++i) {
     const float t = static_cast<float>(i) / static_cast<float>(kSampleRate);
-    const float envelope = 0.5f + 0.5f * std::sin(kTwoPi * 3.0f * t);
-    const float center = 0.5f * envelope * std::sin(kTwoPi * 440.0f * t);
+    const float gate = speech_gate(kSampleRate, i);
+    const float center = 0.5f * gate * std::sin(kTwoPi * 440.0f * t);
     const float side = 0.35f * std::sin(kTwoPi * 300.0f * t);
     center_input[i] = center;
     input[2 * i] = center + side;
@@ -575,8 +603,8 @@ void test_stationary_music_suppressed() {
 
   std::printf("     stationary: in %.4f -> balanced %.4f / strong %.4f\n",
               input_rms, balanced_rms, strong_rms);
-  check(balanced_rms < 0.8f * input_rms, "balanced attenuates stationary center music");
-  check(strong_rms < 0.6f * input_rms, "strong profile suppresses stationary center music");
+  check(balanced_rms < 0.5f * input_rms, "balanced strongly attenuates stationary center music");
+  check(strong_rms < 0.3f * input_rms, "strong profile suppresses stationary center music");
   check(strong_rms < 0.8f * balanced_rms, "strong rejects more than balanced");
 }
 
@@ -621,8 +649,8 @@ void test_band_separation() {
 
   for (int i = 0; i < kFrames; ++i) {
     const float t = static_cast<float>(i) / static_cast<float>(kSampleRate);
-    const float envelope = 0.5f + 0.5f * std::sin(kTwoPi * 3.0f * t);
-    const float speech = 0.30f * envelope * std::sin(kTwoPi * 440.0f * t);
+    const float gate = speech_gate(kSampleRate, i);
+    const float speech = 0.30f * gate * std::sin(kTwoPi * 440.0f * t);
     const float music = 0.25f * std::sin(kTwoPi * 880.0f * t);
     const float side = 0.30f * std::sin(kTwoPi * 300.0f * t);
     input[2 * i] = speech + music + side;
