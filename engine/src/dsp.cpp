@@ -258,9 +258,9 @@ void process_hop(safi_dsp* dsp) {
     }
     dsp->time_median[k] = safi::median_values(scratch, dsp->frame_count);
 
-    const float count = static_cast<float>(dsp->frame_count) + 1e-9f;
-    const float mean = sum / count;
-    float variance = sumsq / count - mean * mean;
+    const float frame_scale = static_cast<float>(dsp->frame_count) + 1e-9f;
+    const float mean = sum / frame_scale;
+    float variance = sumsq / frame_scale - mean * mean;
     if (variance < 0.0f) {
       variance = 0.0f;
     }

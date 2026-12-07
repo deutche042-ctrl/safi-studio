@@ -22,7 +22,7 @@ try {
   page.on('pageerror', (error) => errors.push(String(error)));
 
   await page.goto(`chrome-extension://${extensionId}/popup.html`);
-  await page.waitForSelector('#start');
+  await page.waitForSelector('#powerBtn');
 
   await page.evaluate(
     () =>
