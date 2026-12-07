@@ -389,7 +389,7 @@ void process_hop(safi_dsp* dsp) {
   float target_makeup = 1.0f;
   if (presence > 0.1f && speech_out_energy > 1e-9f) {
     target_makeup = safi::clampf(
-        std::sqrt(mid_energy / speech_out_energy), 1.0f, 2.2f);
+        std::sqrt(mid_energy / speech_out_energy), 1.0f, 3.0f);
   }
   const float makeup_coeff = safi::one_pole_coeff(hop_seconds, 0.30f);
   dsp->makeup =

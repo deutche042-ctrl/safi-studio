@@ -43,8 +43,22 @@ document.getElementById('start').addEventListener('click', async () => {
     const centerOsc = audioContext.createOscillator();
     centerOsc.type = 'sine';
     centerOsc.frequency.value = 440;
+    const centerHarmonic2 = audioContext.createOscillator();
+    centerHarmonic2.type = 'sine';
+    centerHarmonic2.frequency.value = 660;
+    const harmonicGain2 = audioContext.createGain();
+    harmonicGain2.gain.value = 0.4;
+    const centerHarmonic3 = audioContext.createOscillator();
+    centerHarmonic3.type = 'sine';
+    centerHarmonic3.frequency.value = 880;
+    const harmonicGain3 = audioContext.createGain();
+    harmonicGain3.gain.value = 0.5;
     const centerEnvelope = audioContext.createGain();
     centerEnvelope.gain.value = 0.35;
+    centerHarmonic2.connect(harmonicGain2);
+    centerHarmonic3.connect(harmonicGain3);
+    harmonicGain2.connect(centerEnvelope);
+    harmonicGain3.connect(centerEnvelope);
     const lfo = audioContext.createOscillator();
     lfo.frequency.value = 3;
     const lfoDepth = audioContext.createGain();
@@ -68,9 +82,11 @@ document.getElementById('start').addEventListener('click', async () => {
     inverter.connect(merger, 0, 1);
 
     centerOsc.start();
+    centerHarmonic2.start();
+    centerHarmonic3.start();
     sideOsc.start();
     lfo.start();
-    nodes.push(centerOsc, sideOsc, lfo);
+    nodes.push(centerOsc, centerHarmonic2, centerHarmonic3, sideOsc, lfo);
 
     pipeline = await createPipeline({
       audioContext,
