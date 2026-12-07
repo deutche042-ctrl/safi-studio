@@ -3,6 +3,7 @@
 #include "kernels.h"
 #include "stft.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -168,6 +169,25 @@ void test_kernels() {
   const float values[5] = {-5.0f, 1.0f, 2.0f, 3.0f, 4.0f};
   check(safi::median_values(values, 5) == 2.0f, "median of 5 values");
   check(safi::median_values(values, 0) == 0.0f, "median of empty span");
+
+  std::mt19937 median_rng(4242U);
+  std::uniform_real_distribution<float> median_dist(-10.0f, 10.0f);
+  bool medians_ok = true;
+  for (int trial = 0; trial < 500; ++trial) {
+    const int n = 1 + (trial % safi::kMedianSpan);
+    float sample[safi::kMedianSpan];
+    std::vector<float> sorted(static_cast<size_t>(n));
+    for (int i = 0; i < n; ++i) {
+      sample[i] = median_dist(median_rng);
+      sorted[static_cast<size_t>(i)] = sample[i];
+    }
+    std::sort(sorted.begin(), sorted.end());
+    if (safi::median_values(sample, n) != sorted[static_cast<size_t>(n / 2)]) {
+      medians_ok = false;
+      break;
+    }
+  }
+  check(medians_ok, "quickselect median matches sorted reference");
 
   check(safi::center_mask(0.0f, 1.0f, 1.0f) > 0.99f,
         "center mask passes centered bins");
