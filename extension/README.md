@@ -22,6 +22,15 @@ tests/e2e.html/js                Harness حقيقي: oscillator → worklet → 
 - فشل قبل capture → إغلاق offscreen + unmute idempotent.
 - لا شبكة، لا تيليمتري، لا remote code، لا `host_permissions`.
 
+## P3 مكتمل
+
+- **settings:** سلايدر قوة الفصل (0–100%) يُحفظ في `storage.local` ويُبث للـworker
+  عبر `paramSab` (Atomics) بدون إعادة تشغيل.
+- **tab follow:** التنقل داخل نفس التاب لا يعيد التشغيل؛ الانتقال إلى مضيف DRM
+  يوقف الجلسة ويعيد الصوت الأصلي.
+- **fullscreen:** حقن خفيف عبر `activeTab` + `scripting` يستمع لـ`fullscreenchange`
+  ويستخدمه كفحص حياة للمسار — لا يوقف الالتقاط.
+
 ## البناء والتغليف (CI فقط)
 
 - `wasm` job ينتج `safi_dsp.mjs` + `safi_dsp.wasm`.

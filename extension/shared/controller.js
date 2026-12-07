@@ -38,9 +38,18 @@ export function createController({ effects, config = {} }) {
   let watchdogId = null;
   let watchdogMisses = 0;
   let watchdogBusy = false;
+  let strength = 1.0;
 
   function snapshot() {
-    return { state, session, tabId, seq };
+    return { state, session, tabId, seq, strength };
+  }
+
+  function normalizeStrength(value) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) {
+      return 1.0;
+    }
+    return number < 0 ? 0 : number > 1 ? 1 : number;
   }
 
   function publish() {
@@ -173,7 +182,11 @@ export function createController({ effects, config = {} }) {
 
     try {
       await effects.ensureOffscreen();
-      const response = await dispatch('start', { tabId, streamId: request.streamId });
+      const response = await dispatch('start', {
+        tabId,
+        streamId: request.streamId,
+        strength,
+      });
       if (response?.ok && response.mode === 'processed') {
         advance(Event.READY);
         startWatchdog();
@@ -231,7 +244,39 @@ export function createController({ effects, config = {} }) {
   }
 
   function ping() {
-    return { ok: true, state, session };
+    return { ok: true, state, session, strength };
+  }
+
+  async function setStrength(value) {
+    strength = normalizeStrength(value);
+    publish();
+    if (isRunning(state)) {
+      await dispatch('set', { strength });
+    }
+    return { ok: true, strength };
+  }
+
+  /* Tab follow: SPA/full navigations keep the same tabCapture stream, so the
+   * session continues. Only a navigation to a DRM host forces fail-open. */
+  async function onTabNavigated(url) {
+    if (!isRunning(state)) {
+      return { ok: true, state };
+    }
+    if (isDrmUrl(url)) {
+      await stop();
+      return { ok: false, code: ERRORS.E_DRM, state };
+    }
+    return { ok: true, state };
+  }
+
+  /* The page fullscreen hook is only a liveness probe; the audio graph is
+   * independent of the page layout. */
+  async function onFullscreen(active) {
+    if (!isRunning(state)) {
+      return { ok: true, state, active: Boolean(active) };
+    }
+    await watchdogTick();
+    return { ok: true, state, active: Boolean(active) };
   }
 
   function restore(saved) {
@@ -241,6 +286,7 @@ export function createController({ effects, config = {} }) {
     session = typeof saved.session === 'string' ? saved.session : null;
     tabId = Number.isInteger(saved.tabId) ? saved.tabId : null;
     seq = Number.isInteger(saved.seq) ? saved.seq : 0;
+    strength = normalizeStrength(saved.strength);
     const known = Object.values(State);
     state = known.includes(saved.state) ? saved.state : State.IDLE;
     if (state === State.ACTIVE) {
@@ -258,6 +304,9 @@ export function createController({ effects, config = {} }) {
     onFault,
     ping,
     restore,
+    setStrength,
+    onTabNavigated,
+    onFullscreen,
     get state() {
       return state;
     },

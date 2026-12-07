@@ -3,6 +3,8 @@ const stopButton = document.getElementById('stop');
 const statusText = document.getElementById('status');
 const statusDot = document.getElementById('dot');
 const detail = document.getElementById('detail');
+const strengthInput = document.getElementById('strength');
+const strengthValue = document.getElementById('strengthValue');
 
 const STATE_LABELS = {
   idle: 'جاهز',
@@ -51,6 +53,24 @@ async function refresh() {
   render(response?.state ?? 'idle');
 }
 
+async function loadStrength() {
+  const stored = await chrome.storage.local.get('strength');
+  const pct = Math.round((Number.isFinite(stored.strength) ? stored.strength : 1) * 100);
+  strengthValue.textContent = `${pct}%`;
+  strengthInput.value = String(pct);
+  await send({ type: 'set', strength: pct / 100 });
+}
+
+strengthInput.addEventListener('input', () => {
+  strengthValue.textContent = `${strengthInput.value}%`;
+});
+
+strengthInput.addEventListener('change', async () => {
+  const value = Number(strengthInput.value) / 100;
+  await chrome.storage.local.set({ strength: value });
+  await send({ type: 'set', strength: value });
+});
+
 startButton.addEventListener('click', async () => {
   startButton.disabled = true;
   render('starting');
@@ -84,3 +104,4 @@ stopButton.addEventListener('click', async () => {
 });
 
 void refresh();
+void loadStrength();

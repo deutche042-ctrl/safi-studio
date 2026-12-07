@@ -4,7 +4,14 @@
   "version": "0.1.0",
   "description": "Local-only speech/music separation for Chrome/Edge tabs. No network, no telemetry.",
   "minimum_chrome_version": "116",
-  "permissions": ["tabCapture", "offscreen", "storage", "activeTab", "tabs"],
+  "permissions": [
+    "tabCapture",
+    "offscreen",
+    "storage",
+    "activeTab",
+    "tabs",
+    "scripting"
+  ],
   "action": {
     "default_popup": "popup.html",
     "default_title": "Safi Studio"

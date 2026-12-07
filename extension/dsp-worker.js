@@ -25,6 +25,16 @@ let ctrl = null;
 let channels = 2;
 let inRead = 0;
 let outWrite = 0;
+let paramI32 = null;
+let lastStrength = -1;
+
+const strengthBits = new Float32Array(1);
+const strengthInts = new Int32Array(strengthBits.buffer);
+
+function readStrength() {
+  strengthInts[0] = Atomics.load(paramI32, 0);
+  return strengthBits[0];
+}
 
 function fault(code) {
   if (idx) {
@@ -40,6 +50,7 @@ async function start(data) {
   outF32 = new Float32Array(data.outSab);
   idx = new Int32Array(data.idxSab);
   ctrl = new Int32Array(data.ctrlSab);
+  paramI32 = new Int32Array(data.paramSab);
 
   const factory = (await import('./engine/safi_dsp.mjs')).default;
   const module = await factory();
@@ -52,7 +63,8 @@ async function start(data) {
     throw Object.assign(new Error('engine create failed'), { code: 'E_ENGINE' });
   }
   module._safi_dsp_set_mode(dsp, 1);
-  module._safi_dsp_set_strength(dsp, 1.0);
+  lastStrength = typeof data.strength === 'number' ? data.strength : 1.0;
+  module._safi_dsp_set_strength(dsp, lastStrength);
 
   inPtr = module._malloc(BLOCK * channels * 4);
   outPtr = module._malloc(BLOCK * channels * 4);
@@ -111,6 +123,12 @@ function loop() {
       Atomics.store(idx, IDX_IN_READ, inRead);
       Atomics.store(idx, IDX_OUT_WRITE, outWrite);
       Atomics.add(idx, IDX_HEARTBEAT, 1);
+
+      const strength = readStrength();
+      if (strength !== lastStrength) {
+        moduleRef._safi_dsp_set_strength(dsp, strength);
+        lastStrength = strength;
+      }
     } else {
       Atomics.wait(ctrl, 0, 0, 3);
     }
