@@ -1,32 +1,33 @@
 # extension — MV3 shell (P3)
 
-## P3-1 (هذا الـPR)
+## P3-2 (المسار الكامل)
 
 ```
-manifest.json          MV3، Chrome ≥116، module service worker، CSP + COOP/COEP
-background.js          control plane: session، DRM، offscreen، timeout، fail-open
-shared/protocol.js     Envelope {v,id,session,seq,ts,type,payload} + تحقق 4KB
-shared/state-machine.js idle/starting/active/degraded/stopping/error
-offscreen.js           data plane: تحميل safi_dsp.mjs + capture + passthrough آمن
-popup.html/js/css      واجهة RTL: تشغيل/إيقاف/حالة
-tests/*.test.mjs       Node tests للبروتوكول والـstate machine
+manifest.json                    MV3، Chrome ≥116، CSP + COOP/COEP (SAB)
+background.js                    control plane: session، DRM، offscreen، timeout
+shared/protocol.js               Envelope + تحقق 4KB + أكواد أخطاء
+shared/state-machine.js          idle/starting/active/degraded/stopping/error
+shared/pipeline.js               AudioWorklet ↔ SAB ↔ DSP worker
+worklets/ring-buffer-worklet.js  نقل فقط، بدون DSP، repeat/fade عند underrun
+dsp-worker.js                    محرك WASM، حلقة معالجة 128 frame
+offscreen.js                     capture + الرسم الصوتي + fail-open
+popup.html/js/css                واجهة RTL
+tests/*.test.mjs                 Node tests للبروتوكول والـstate machine
+tests/e2e.html/js                Harness حقيقي: oscillator → worklet → worker → analyser
 ```
 
-- `streamId` يتولد في الـpopup (user gesture) ويُمرر للـbackground.
-- أي فشل (DRM، capture، engine، offscreen، timeout) → `degraded` + unmute idempotent.
+- المسار: `tabCapture → AudioContext 48k → worklet (SAB) → worker (WASM) → destination`.
+- أي fault (engine، underrun، capture) → `source → destination` مباشرة + حالة `degraded`
+  بدون unmute (يمنع الصوت المزدوج).
+- فشل قبل capture → إغلاق offscreen + unmute idempotent.
 - لا شبكة، لا تيليمتري، لا remote code، لا `host_permissions`.
 
-## حدود P3-1
+## البناء والتغليف (CI فقط)
 
-- مسار الصوت حاليًا **passthrough** عبر `MediaStreamSource → destination` بعد
-  التأكد من أن المحرك محمّل ويعمل (`fft_selftest`). المعالجة الفعلية في P3-2.
-- P3-2 يضيف: `ring-buffer-worklet.js` + `dsp-worker.js` + SAB، ثم Playwright E2E
-  (oscillator → worklet → worker → analyser) على GitHub Actions.
-
-## البناء
-
-`safi_dsp.mjs` + `safi_dsp.wasm` artifacts تُنسخ إلى `extension/engine/` عند
-التغليف (CI فقط). في الريبو لا يوجد artifact، ولذلك `start` يفشل بـ`E_ENGINE`
-ويرجع الصوت الأصلي — fail-open مقصود.
+- `wasm` job ينتج `safi_dsp.mjs` + `safi_dsp.wasm`.
+- `package` job ينسخهم إلى `extension/engine/` ويبني
+  `safi-studio-extension.zip` + SHA-256.
+- `e2e` job يشغّل Playwright + Chromium (xvfb) على harness الإضافة.
+- `release` job ينشر الـzip على GitHub Releases عبر `workflow_dispatch`.
 
 ممنوع: TypeScript للمحرك، remote code، تيليمتري، host_permissions عامة.

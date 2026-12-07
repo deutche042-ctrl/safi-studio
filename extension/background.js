@@ -240,6 +240,12 @@ async function handleMessage(message) {
   if (message.type === 'stop') {
     return stop();
   }
+  if (message.type === 'fault') {
+    if (isRunning(state)) {
+      advance(Event.FAULT);
+    }
+    return { ok: true, state, session };
+  }
   return { ok: false, code: ERRORS.E_SCHEMA, state };
 }
 

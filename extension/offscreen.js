@@ -1,40 +1,45 @@
 /*
  * Data plane: capture the tab stream and own the audio graph.
- * P3-1 boots the WASM engine and keeps a fail-open passthrough graph; the
- * Worker/SAB DSP path replaces the direct connection in P3-2.
+ * Source -> AudioWorklet ring -> DSP worker (WASM) -> destination.
+ * Any pipeline fault falls back to source -> destination (fail-open).
  */
 import { ERRORS, validateEnvelope } from './shared/protocol.js';
+import { createPipeline } from './shared/pipeline.js';
 
 let audioContext = null;
 let mediaStream = null;
 let sourceNode = null;
-let engine = null;
+let pipeline = null;
 let engineReady = false;
 
-async function initEngine() {
+function reportFault(code) {
   try {
-    const factory = (await import('./engine/safi_dsp.mjs')).default;
-    const module = await factory();
-    if (module._safi_dsp_fft_selftest() !== 0) {
-      return null;
-    }
-    const dsp = module._safi_dsp_create(48000, 2);
-    if (!dsp) {
-      return null;
-    }
-    module._safi_dsp_set_mode(dsp, 1);
-    module._safi_dsp_set_strength(dsp, 1.0);
-    engineReady = true;
-    return { module, dsp };
+    void chrome.runtime.sendMessage({ target: 'control', type: 'fault', code });
   } catch {
-    engineReady = false;
-    return null;
+    /* service worker may be asleep; state is still degraded locally. */
   }
 }
 
-const enginePromise = initEngine();
+function failOpen(code) {
+  if (pipeline) {
+    pipeline.stop();
+    pipeline = null;
+  }
+  if (sourceNode && audioContext) {
+    try {
+      sourceNode.connect(audioContext.destination);
+    } catch {
+      /* best effort */
+    }
+  }
+  reportFault(code);
+}
 
 function teardown() {
+  if (pipeline) {
+    pipeline.stop();
+    pipeline = null;
+  }
   if (sourceNode) {
     try {
       sourceNode.disconnect();
@@ -53,17 +58,13 @@ function teardown() {
     void audioContext.close().catch(() => {});
     audioContext = null;
   }
+  engineReady = false;
 }
 
 async function start(payload) {
   const streamId = payload.streamId;
   if (typeof streamId !== 'string' || streamId.length === 0) {
     return { ok: false, code: ERRORS.E_SCHEMA };
-  }
-
-  engine = await enginePromise;
-  if (!engine || !engineReady) {
-    return { ok: false, code: ERRORS.E_ENGINE };
   }
 
   teardown();
@@ -85,18 +86,25 @@ async function start(payload) {
   try {
     audioContext = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
     sourceNode = audioContext.createMediaStreamSource(mediaStream);
-    sourceNode.connect(audioContext.destination);
+    pipeline = await createPipeline({
+      audioContext,
+      source: sourceNode,
+      channels: 2,
+      sampleRate: audioContext.sampleRate,
+      onFault: (code) => failOpen(code ?? ERRORS.E_ENGINE),
+    });
     if (audioContext.state === 'suspended') {
       await audioContext.resume();
     }
-  } catch {
+    engineReady = true;
+  } catch (error) {
     teardown();
-    return { ok: false, code: ERRORS.E_CAPTURE };
+    return { ok: false, code: error?.code ?? ERRORS.E_ENGINE };
   }
 
   return {
     ok: true,
-    mode: 'passthrough',
+    mode: 'processed',
     engine: 'safi-dsp',
     sampleRate: audioContext.sampleRate,
   };

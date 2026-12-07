@@ -1,0 +1,92 @@
+/*
+ * AudioWorklet transport only: copies frames into the input ring and reads the
+ * output ring. No DSP, no allocation in process(), no locks.
+ */
+const IDX_IN_WRITE = 0;
+const IDX_IN_READ = 1;
+const IDX_OUT_WRITE = 2;
+const IDX_OUT_READ = 3;
+const IDX_RUNNING = 4;
+const IDX_OVERFLOW = 5;
+
+class SafiRingProcessor extends AudioWorkletProcessor {
+  constructor(options) {
+    super();
+    const opts = options.processorOptions ?? {};
+    this.inF32 = new Float32Array(opts.inSab);
+    this.outF32 = new Float32Array(opts.outSab);
+    this.idx = new Int32Array(opts.idxSab);
+    this.channels = opts.channels ?? 2;
+    this.capacity = opts.capacity ?? 32768;
+    this.mask = this.capacity - 1;
+    this.last = new Float32Array(this.channels);
+    this.underruns = 0;
+    this.faulted = false;
+  }
+
+  process(inputs, outputs) {
+    const output = outputs[0];
+    if (!output || output.length === 0) {
+      return true;
+    }
+    const frames = output[0].length;
+    const channels = this.channels;
+
+    if (Atomics.load(this.idx, IDX_RUNNING) !== 1) {
+      for (let c = 0; c < output.length; ++c) {
+        output[c].fill(0);
+      }
+      return true;
+    }
+
+    const input = inputs[0];
+    if (input && input.length > 0) {
+      const write = Atomics.load(this.idx, IDX_IN_WRITE);
+      const used = write - Atomics.load(this.idx, IDX_IN_READ);
+      if (used <= this.capacity - frames) {
+        const base = write & this.mask;
+        for (let i = 0; i < frames; ++i) {
+          const slot = ((base + i) & this.mask) * channels;
+          for (let c = 0; c < channels; ++c) {
+            const source = input[c] ?? input[0];
+            this.inF32[slot + c] = source ? source[i] : 0;
+          }
+        }
+        Atomics.store(this.idx, IDX_IN_WRITE, write + frames);
+      } else {
+        Atomics.add(this.idx, IDX_OVERFLOW, 1);
+      }
+    }
+
+    const read = Atomics.load(this.idx, IDX_OUT_READ);
+    const available = Atomics.load(this.idx, IDX_OUT_WRITE) - read;
+    if (available >= frames) {
+      const base = read & this.mask;
+      for (let i = 0; i < frames; ++i) {
+        const slot = ((base + i) & this.mask) * channels;
+        for (let c = 0; c < channels; ++c) {
+          const value = this.outF32[slot + c];
+          output[c][i] = value;
+          this.last[c] = value;
+        }
+      }
+      Atomics.store(this.idx, IDX_OUT_READ, read + frames);
+      this.underruns = 0;
+    } else {
+      /* Repeat/fade instead of hard zeros so an underrun cannot click. */
+      for (let c = 0; c < channels; ++c) {
+        this.last[c] *= 0.999;
+        output[c].fill(this.last[c]);
+      }
+      this.underruns += 1;
+      if (this.underruns === 50 && !this.faulted) {
+        this.faulted = true;
+        this.port.postMessage({ type: 'fault', code: 'E_UNDERRUN' });
+      }
+    }
+
+    return true;
+  }
+}
+
+registerProcessor('safi-ring', SafiRingProcessor);
