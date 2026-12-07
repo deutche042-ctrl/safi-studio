@@ -421,7 +421,7 @@ void process_hop(safi_dsp* dsp) {
       side_target =
           (side_mag * side_mag) / (side_mag * side_mag + gbs * gbs + safi::kEps);
     }
-    side_target *= (1.0f - 0.225f * percussion);
+    side_target *= (1.0f - 0.45f * percussion);
     if (side_target < 0.3f * guard) {
       side_target = 0.3f * guard;
     }
