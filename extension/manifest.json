@@ -1,8 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "Safi Studio",
+  "name": "__MSG_extName__",
   "version": "0.1.0",
-  "description": "Local-only speech/music separation for Chrome/Edge tabs. No network, no telemetry.",
+  "description": "__MSG_extDescription__",
+  "default_locale": "ar",
   "minimum_chrome_version": "116",
   "permissions": [
     "tabCapture",

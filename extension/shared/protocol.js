@@ -16,6 +16,7 @@ export const ERRORS = Object.freeze({
   E_TIMEOUT: 'E_TIMEOUT',
   E_BUSY: 'E_BUSY',
   E_SCHEMA: 'E_SCHEMA',
+  E_MEMORY: 'E_MEMORY',
 });
 
 const ENVELOPE_TYPES = new Set(['cmd', 'evt']);

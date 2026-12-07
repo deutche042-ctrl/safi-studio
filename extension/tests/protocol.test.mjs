@@ -72,6 +72,7 @@ test('error codes are frozen and cover the documented failures', () => {
     'E_TIMEOUT',
     'E_BUSY',
     'E_SCHEMA',
+    'E_MEMORY',
   ]) {
     assert.equal(isErrorCode(code), true);
   }
