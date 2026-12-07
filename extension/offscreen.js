@@ -11,6 +11,39 @@ let mediaStream = null;
 let sourceNode = null;
 let pipeline = null;
 let engineReady = false;
+let audioWatchdog = null;
+let lastHeartbeat = -1;
+let staleChecks = 0;
+
+function stopAudioWatchdog() {
+  if (audioWatchdog !== null) {
+    clearInterval(audioWatchdog);
+    audioWatchdog = null;
+  }
+  lastHeartbeat = -1;
+  staleChecks = 0;
+}
+
+/* Audio-path watchdog: the worker bumps a heartbeat per block. If it stops
+ * advancing, the graph is stuck and the tab would otherwise stay silent. */
+function startAudioWatchdog() {
+  stopAudioWatchdog();
+  audioWatchdog = setInterval(() => {
+    if (!pipeline) {
+      return;
+    }
+    const beat = pipeline.heartbeat();
+    if (beat === lastHeartbeat) {
+      staleChecks += 1;
+      if (staleChecks >= 3) {
+        failOpen(ERRORS.E_ENGINE);
+      }
+    } else {
+      lastHeartbeat = beat;
+      staleChecks = 0;
+    }
+  }, 500);
+}
 
 function reportFault(code) {
   try {
@@ -21,6 +54,7 @@ function reportFault(code) {
 }
 
 function failOpen(code) {
+  stopAudioWatchdog();
   if (pipeline) {
     pipeline.stop();
     pipeline = null;
@@ -36,6 +70,7 @@ function failOpen(code) {
 }
 
 function teardown() {
+  stopAudioWatchdog();
   if (pipeline) {
     pipeline.stop();
     pipeline = null;
@@ -97,6 +132,7 @@ async function start(payload) {
       await audioContext.resume();
     }
     engineReady = true;
+    startAudioWatchdog();
   } catch (error) {
     teardown();
     return { ok: false, code: error?.code ?? ERRORS.E_ENGINE };
