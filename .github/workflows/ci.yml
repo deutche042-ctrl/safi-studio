@@ -503,7 +503,7 @@ jobs:
             dist/safi-studio-extension.zip.sha256 \
             --repo "$REPO" \
             --title "Safi Studio $TAG" \
-            --notes "Load unpacked: unzip, chrome://extensions, Developer mode, Load unpacked, select safi-studio-extension. Local-only; no network or telemetry. T1 Q-DSP (no model)."
+            --notes "v0.2.3: فصل موسيقى أقوى (median طويل المدى + سياسة باند)، كلام أوضح بدون كتم أو أرتيفاكت، زر مقارنة A/B حي ومؤشر «الموسيقى المُزالة»، ووصف لكل وضع.\n\nالتركيب: فك ضغط الـzip → chrome://extensions → شغّل Developer mode → Load unpacked → اختار فولدر safi-studio-extension.\nمحلي بالكامل: بدون شبكة، بدون تيليمتري، fail-open دائم. محرك T1 Q-DSP."
 
   license:
     name: license
