@@ -10,6 +10,7 @@ async function runCase({
   mainShot,
   settingsShot,
   expectedPower,
+  requireOverride = false,
 }) {
   const context = await chromium.launchPersistentContext('', {
     headless: false,
@@ -44,6 +45,7 @@ async function runCase({
       timeout: 15000,
     });
 
+    const uiLanguage = await page.evaluate(() => chrome.i18n.getUILanguage());
     const powerText = (await page.textContent('#powerLabel')).trim();
     await page.screenshot({ path: mainShot });
 
@@ -83,6 +85,7 @@ async function runCase({
     const expectedDir = lang === 'ar' ? 'rtl' : 'ltr';
     const localeOk = report.lang === lang && report.dir === expectedDir;
     const textOk = powerText === expectedPower;
+    const overrideProven = !uiLanguage.toLowerCase().startsWith(lang);
 
     console.log(
       JSON.stringify(
@@ -91,8 +94,11 @@ async function runCase({
           browserLang,
           expectedPower,
           powerText,
+          uiLanguage,
           localeOk,
           textOk,
+          overrideProven,
+          requireOverride,
           report,
           blocking,
           errors,
@@ -102,7 +108,13 @@ async function runCase({
       ),
     );
 
-    if (blocking.length > 0 || errors.length > 0 || !localeOk || !textOk) {
+    if (
+      blocking.length > 0 ||
+      errors.length > 0 ||
+      !localeOk ||
+      !textOk ||
+      (requireOverride && !overrideProven)
+    ) {
       failures.push(lang);
     }
   } catch (error) {
@@ -119,6 +131,7 @@ await runCase({
   mainShot: 'popup-ar.png',
   settingsShot: 'settings-ar.png',
   expectedPower: 'تشغيل',
+  requireOverride: true,
 });
 
 await runCase({

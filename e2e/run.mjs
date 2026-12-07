@@ -64,6 +64,10 @@ try {
   const ok =
     normal.result?.ok === true &&
     throttled.result?.ok === true &&
+    normal.result?.fault === null &&
+    throttled.result?.fault === null &&
+    (normal.result?.stats?.fault ?? 1) === 0 &&
+    (throttled.result?.stats?.fault ?? 1) === 0 &&
     (throttled.result?.stats?.overflow ?? 1) === 0 &&
     pageErrors.length === 0;
 

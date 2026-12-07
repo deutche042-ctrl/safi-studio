@@ -94,7 +94,7 @@ try {
     if (!snapshot || snapshot.finite !== true) {
       failed = true;
     }
-    if (maxFaults > 0 || maxOverflow > 0) {
+    if (maxFaults > 0 || maxOverflow > 0 || snapshot?.faultEvent !== null) {
       failed = true;
     }
   }
