@@ -22,7 +22,9 @@
 
 | الملف | المحتوى |
 |---|---|
+| [13-evaluation.md](13-evaluation.md) | تقييم الجودة الحقيقي على CI (WP1) |
 | [adr/0001-hybrid-locked.md](adr/0001-hybrid-locked.md) | P0 — تثبيت قرار Hybrid |
+| [adr/0002-measurement-gated-dsp.md](adr/0002-measurement-gated-dsp.md) | القياس قبل التحسين + بوابة عدم التراجع |
 | [../engine/README.md](../engine/README.md) | بناء المحرك واختباراته (CI فقط) |
 
 ## المصدر الرسمي للخطة

@@ -363,6 +363,55 @@ jobs:
           path: dist/bench.json
           if-no-files-found: error
 
+  quality:
+    name: quality
+    needs: wasm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "20"
+
+      - name: Install metrics dependencies
+        run: >-
+          python3 -m pip install --break-system-packages --disable-pip-version-check
+          "numpy>=2.0,<3" "matplotlib>=3.8,<4"
+
+      - name: Download WASM artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: safi-dsp-wasm
+          path: build-wasm
+
+      - name: Generate corpus (speech + music stems)
+        run: node ci/eval/corpus.mjs ci/eval/out
+
+      - name: Run shipped engine over the corpus
+        run: node ci/eval/separate.mjs build-wasm/safi_dsp.mjs ci/eval/out
+
+      - name: Objective metrics and no-regression gate
+        run: python3 ci/eval/metrics.py ci/eval/out ci/eval/baseline.json
+
+      - name: Upload quality report (WAV before/after + spectrograms + metrics)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: quality-report
+          path: |
+            ci/eval/out/metrics.json
+            ci/eval/out/corpus.json
+            ci/eval/out/**/mix.wav
+            ci/eval/out/**/wet.wav
+            ci/eval/out/**/spectrogram.png
+          if-no-files-found: warn
+
   extension:
     name: extension
     runs-on: ubuntu-24.04
