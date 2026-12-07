@@ -1,0 +1,6 @@
+---
+Checks: '-*,clang-analyzer-*,bugprone-*'
+WarningsAsErrors: ''
+HeaderFilterRegex: 'engine/(include|src)/.*'
+FormatStyle: file
+...

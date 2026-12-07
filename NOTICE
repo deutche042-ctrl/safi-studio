@@ -1,0 +1,14 @@
+Safi-Studio
+Copyright 2026 Safi-Studio contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Bundled third-party software
+----------------------------
+KISS FFT 131.1.0
+Copyright (c) 2003-2010 Mark Borgerding
+License: BSD-3-Clause (engine/third_party/kissfft/LICENSE)
+
+No machine-learning weights are bundled in this repository. Optional models are
+listed in models/registry.json and must be permissive-licensed, at most 500 MB,
+and scored at least 6.5/10 to be considered.

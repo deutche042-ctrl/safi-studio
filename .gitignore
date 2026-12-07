@@ -1,0 +1,22 @@
+# Builds (produced on GitHub Actions, never committed)
+build*/
+dist/
+out/
+*.o
+*.obj
+*.a
+*.lib
+*.wasm
+*.wasm.map
+*.log
+
+# Local toolchains
+emsdk/
+.emsdk/
+node_modules/
+
+# Editors / OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
