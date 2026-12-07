@@ -503,7 +503,7 @@ jobs:
             dist/safi-studio-extension.zip.sha256 \
             --repo "$REPO" \
             --title "Safi Studio $TAG" \
-            --notes $'v0.2.3: فصل موسيقى أقوى (median طويل المدى + سياسة باند)، كلام أوضح بدون كتم أو أرتيفاكت، زر مقارنة A/B حي ومؤشر «الموسيقى المُزالة»، ووصف لكل وضع.\n\nالتركيب: فك ضغط الـzip → chrome://extensions → شغّل Developer mode → Load unpacked → اختار فولدر safi-studio-extension.\nمحلي بالكامل: بدون شبكة، بدون تيليمتري، fail-open دائم. محرك T1 Q-DSP.'
+            --notes $'v0.2.4 — إصلاح جذري لحذف الموسيقى: ماسك Wiener ضد خلفية الموسيقى بدل الماسك الضعيف (كتم ~10dB على المحتوى المركزي مقابل ~2.4dB قبل)، الكلام محفوظ داخل ±3dB، إزالة الـmakeup العام الذي كان يعيد رفع الموسيقى، وبوابة جودة تفرض الحدود فعلاً.\n\nالتركيب: فك ضغط الـzip → chrome://extensions → شغّل Developer mode → Load unpacked → اختار فولدر safi-studio-extension.\nمحلي بالكامل: بدون شبكة، بدون تيليمتري، fail-open دائم. محرك T1 Q-DSP.'
 
   license:
     name: license
