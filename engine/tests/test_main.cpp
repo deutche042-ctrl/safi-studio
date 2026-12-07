@@ -247,6 +247,28 @@ void test_kernels() {
         "spectral flux is zero when steady");
 }
 
+void test_music_kernels() {
+  const float values[5] = {9.0f, 3.0f, 1.0f, 4.0f, 2.0f};
+  check(std::fabs(safi::median_n(values, 5) - 3.0f) < 1e-6f,
+        "median_n matches the sorted reference");
+  const float single[1] = {7.0f};
+  check(safi::median_n(single, 1) == 7.0f, "median_n of one value");
+  check(safi::median_n(values, 0) == 0.0f, "median_n of an empty span");
+
+  check(safi::music_weight(60.0f, 1.0f) > 0.8f, "music weight is high in the bass");
+  check(safi::music_weight(5000.0f, 1.0f) < 0.5f,
+        "music weight is held back over consonants");
+  check(safi::music_weight(24000.0f, 1.0f) < 0.25f,
+        "music weight is small in the air band");
+  check(safi::music_weight(60.0f, 5.0f) <= 0.98f,
+        "music weight stays bounded when scaled");
+
+  check(safi::percussive_weight(100.0f) > 0.9f,
+        "percussive weight is high for drums");
+  check(safi::percussive_weight(24000.0f) < 0.3f,
+        "percussive weight is low in the air band");
+}
+
 void test_stft_reconstruction() {
   constexpr int kHop = safi::kHopSize;
   constexpr int kHops = 32;
@@ -707,6 +729,7 @@ int main() {
   test_invalid_arguments();
   test_non_finite_sanitized();
   test_kernels();
+  test_music_kernels();
   test_stft_reconstruction();
   test_latency();
   test_separation();
