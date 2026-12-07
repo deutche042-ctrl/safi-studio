@@ -147,6 +147,7 @@ document.getElementById('start').addEventListener('click', async () => {
       sideRms,
       centerInRms,
       midRatio,
+      debug: pipeline.debug(),
       peak: Math.max(l.peak, r.peak),
       finite: l.finite && r.finite,
       sampleRate: audioContext.sampleRate,

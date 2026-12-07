@@ -85,6 +85,8 @@ struct safi_dsp {
   float side_scale = 1.0f;
   float duck_depth = 1.0f;
   float makeup = 1.0f;
+  float debug_presence = 0.0f;
+  float debug_mask = 0.0f;
 
   float smooth_up = 0.0f;
   float smooth_down = 0.0f;
@@ -301,6 +303,7 @@ void process_hop(safi_dsp* dsp) {
   }
 
   float voice_energy = 0.0f;
+  float mask_sum = 0.0f;
   for (int k = 0; k < bins; ++k) {
     const float h = dsp->time_median[k];
     const float p = dsp->freq_median[k];
@@ -350,6 +353,7 @@ void process_hop(safi_dsp* dsp) {
 
     const float voice = smoothed * mag;
     voice_energy += voice * voice;
+    mask_sum += smoothed;
   }
   if (dsp->transient_hold > 0) {
     --dsp->transient_hold;
@@ -362,6 +366,8 @@ void process_hop(safi_dsp* dsp) {
     modulation_energy += dsp->mod_mask[k] * mag * mag;
   }
   const float presence = modulation_energy / (mid_energy + safi::kEps);
+  dsp->debug_presence = presence;
+  dsp->debug_mask = mask_sum / static_cast<float>(bins);
   const float mid_rms = std::sqrt(mid_energy / static_cast<float>(safi::kFftSize));
   const bool voice_present =
       (presence > 0.1f || voice_ratio > 0.22f) && mid_rms > 0.001f;
@@ -616,5 +622,17 @@ int32_t safi_dsp_latency_frames(const safi_dsp_t* dsp) {
 }
 
 int32_t safi_dsp_hop_size(void) { return SAFI_HOP_SIZE; }
+
+float safi_dsp_debug_presence(const safi_dsp_t* dsp) {
+  return dsp == nullptr ? 0.0f : dsp->debug_presence;
+}
+
+float safi_dsp_debug_makeup(const safi_dsp_t* dsp) {
+  return dsp == nullptr ? 1.0f : dsp->makeup;
+}
+
+float safi_dsp_debug_mask(const safi_dsp_t* dsp) {
+  return dsp == nullptr ? 0.0f : dsp->debug_mask;
+}
 
 }  // extern "C"

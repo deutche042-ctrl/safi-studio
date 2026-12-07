@@ -38,6 +38,11 @@ function readFloat(index) {
   return paramBits[0];
 }
 
+function publishFloat(index, value) {
+  paramBits[0] = value;
+  Atomics.store(paramI32, index, paramInts[0]);
+}
+
 function fault(code) {
   if (idx) {
     Atomics.store(idx, IDX_RUNNING, 0);
@@ -145,6 +150,10 @@ function loop() {
         moduleRef._safi_dsp_set_ducking(dsp, ducking);
         lastDucking = ducking;
       }
+
+      publishFloat(3, moduleRef._safi_dsp_debug_presence(dsp));
+      publishFloat(4, moduleRef._safi_dsp_debug_makeup(dsp));
+      publishFloat(5, moduleRef._safi_dsp_debug_mask(dsp));
     } else {
       Atomics.wait(ctrl, 0, 0, 3);
     }

@@ -83,6 +83,11 @@ int32_t safi_dsp_hop_size(void);
 /* Diagnostics: 0 when the pinned KISS FFT round-trip passes. */
 int32_t safi_dsp_fft_selftest(void);
 
+/* Last-hop internals for CI diagnostics. */
+float safi_dsp_debug_presence(const safi_dsp_t* dsp);
+float safi_dsp_debug_makeup(const safi_dsp_t* dsp);
+float safi_dsp_debug_mask(const safi_dsp_t* dsp);
+
 #ifdef __cplusplus
 }
 #endif

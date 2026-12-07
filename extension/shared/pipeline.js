@@ -65,6 +65,10 @@ export async function createPipeline({
     strengthBits[0] = value;
     Atomics.store(paramI32, index, strengthInts[0]);
   }
+  function readFloat(index) {
+    strengthInts[0] = Atomics.load(paramI32, index);
+    return strengthBits[0];
+  }
   function writeStrength(value) {
     writeFloat(0, clamp01(value));
   }
@@ -172,6 +176,13 @@ export async function createPipeline({
     },
     heartbeat() {
       return Atomics.load(idx, IDX.HEARTBEAT);
+    },
+    debug() {
+      return {
+        presence: readFloat(3),
+        makeup: readFloat(4),
+        mask: readFloat(5),
+      };
     },
     setStrength(value) {
       writeStrength(value);
