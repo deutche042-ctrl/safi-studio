@@ -113,24 +113,24 @@ namespace {
 void apply_profile(safi_dsp* dsp, int32_t profile) {
   switch (profile) {
     case SAFI_PROFILE_STRONG_MUSIC:
-      dsp->mod_weight = 0.15f;   /* speech guard floor */
+      dsp->mod_weight = 0.18f;   /* speech guard floor */
       dsp->gate_floor = 0.03f;
       dsp->side_scale = 0.90f;
-      dsp->music_scale = 1.15f;  /* gamma scale */
+      dsp->music_scale = 1.05f;  /* gamma scale */
       break;
     case SAFI_PROFILE_NATURAL:
-      dsp->mod_weight = 0.40f;
+      dsp->mod_weight = 0.42f;
       dsp->gate_floor = 0.08f;
       dsp->side_scale = 1.10f;
-      dsp->music_scale = 0.80f;
+      dsp->music_scale = 0.70f;
       break;
     case SAFI_PROFILE_BALANCED:
     default:
       profile = SAFI_PROFILE_BALANCED;
-      dsp->mod_weight = 0.25f;
+      dsp->mod_weight = 0.28f;
       dsp->gate_floor = 0.05f;
       dsp->side_scale = 1.0f;
-      dsp->music_scale = 1.0f;
+      dsp->music_scale = 0.90f;
       break;
   }
   dsp->profile = profile;
@@ -468,21 +468,10 @@ void process_hop(safi_dsp* dsp) {
   dsp->duck_gain =
       duck_coeff * dsp->duck_gain + (1.0f - duck_coeff) * duck_target;
 
-  /* Restore the mid level only when a voice is present, so speech keeps its
-     level while music-only content stays suppressed. */
-  float speech_out_energy = 0.0f;
-  for (int k = 0; k < bins; ++k) {
-    const float v = dsp->mask_smooth[k] * dsp->mag_mid[k];
-    speech_out_energy += v * v;
-  }
-  float target_makeup = 1.0f;
-  if (presence > 0.12f && speech_out_energy > 1e-9f) {
-    target_makeup =
-        safi::clampf(std::sqrt(mid_energy / speech_out_energy), 1.0f, 1.8f);
-  }
+  /* No makeup: a broadband gain on the mid re-amplifies the music that the
+     mask just removed (verified on the corpus). */
   const float makeup_coeff = safi::one_pole_coeff(hop_seconds, 0.30f);
-  dsp->makeup =
-      makeup_coeff * dsp->makeup + (1.0f - makeup_coeff) * target_makeup;
+  dsp->makeup = makeup_coeff * dsp->makeup + (1.0f - makeup_coeff) * 1.0f;
 
   for (int k = 0; k < bins; ++k) {
     const float mid_gain = dsp->mask_smooth[k] * dsp->makeup;
@@ -517,7 +506,7 @@ void process_hop(safi_dsp* dsp) {
         std::sqrt(out_sum / static_cast<float>(hops));
   }
 
-  const float wet_gain = dsp->duck_gain * 1.25f;
+  const float wet_gain = dsp->duck_gain * 1.0f;
   for (int i = 0; i < hops; ++i) {
     const int slot = (dsp->out_head + dsp->out_len) & (kQueueFrames - 1);
     for (int c = 0; c < channels; ++c) {

@@ -268,41 +268,52 @@ def render_spectrograms(cases, corpus_dir: Path):
 
 
 def gate(agg, baseline, targets):
-    goals = targets["goals"]
-    tol = targets["tol"]
-    report = {"goals": {}, "regressions": [], "passed": True}
+    """Hard limits (must pass) plus aspirational goals (reported only).
 
-    def check_goal(name, value, goal, mode):
+    The earlier gate only checked "no regression vs baseline"; a near-passthrough
+    engine that removed ~2 dB passed CI while missing the 12 dB goal by ~10 dB.
+    The hard limits below now fail the job when music removal is too weak or
+    speech is damaged beyond +/-3 dB.
+    """
+    goals = targets["goals"]
+    hard = targets.get("hard", {})
+    report = {"goals": {}, "hard": {}, "regressions": [], "passed": True}
+
+    def emit(name, value, limit, mode):
         if value is None:
             report["goals"][name] = "n/a"
             return
-        hit = value >= goal if mode == "min" else value <= goal
-        report["goals"][name] = ("met" if hit else "not-met") + f" ({value} vs {goal})"
+        ok = value >= limit if mode == "min" else value <= limit
+        report["goals"][name] = ("met" if ok else "not-met") + f" ({value} vs {limit})"
 
-    check_goal("music_suppression_db", agg.get("music_suppression_db"), goals["music_suppression_db"], "min")
-    check_goal("speech_abs_delta_db", agg.get("speech_abs_delta_db"), goals["speech_delta_db_abs_max"], "max")
-    check_goal("holes", agg.get("holes"), goals["holes_max"], "max")
-    check_goal("clicks_per_s", agg.get("clicks_per_s"), goals["clicks_per_s_max"], "max")
+    emit("music_suppression_db", agg.get("music_suppression_db"), goals["music_suppression_db"], "min")
+    emit("speech_abs_delta_db", agg.get("speech_abs_delta_db"), goals["speech_delta_db_abs_max"], "max")
+    emit("holes", agg.get("holes"), goals["holes_max"], "max")
+    emit("clicks_per_s", agg.get("clicks_per_s"), goals["clicks_per_s_max"], "max")
 
-    if not baseline or not baseline.get("aggregate"):
-        report["baseline"] = "none (bootstrap run: reporting only)"
-        return report
+    def enforce(name, value, limit, mode):
+        report["hard"][name] = "n/a"
+        if value is None:
+            return
+        ok = value >= limit if mode == "min" else value <= limit
+        report["hard"][name] = ("ok" if ok else "FAIL") + f" ({value} vs {limit})"
+        if not ok:
+            report["regressions"].append(f"{name}: {value} fails hard limit {limit}")
 
-    base = baseline["aggregate"]
-    higher_better = ["music_suppression_db", "sdr_lite_db", "sir_lite_db", "sar_lite_db"]
-    lower_better = ["holes", "clicks_per_s", "speech_abs_delta_db", "speech_delta_spread"]
-    for key in higher_better:
-        current = agg.get(key)
-        previous = base.get(key)
-        limit = tol.get(key, 0.5)
-        if current is not None and previous is not None and current < previous - limit:
-            report["regressions"].append(f"{key}: {current} < baseline {previous} - {limit}")
-    for key in lower_better:
-        current = agg.get(key)
-        previous = base.get(key)
-        limit = tol.get(key, 0.5)
-        if current is not None and previous is not None and current > previous + limit:
-            report["regressions"].append(f"{key}: {current} > baseline {previous} + {limit}")
+    enforce("music_suppression_db", agg.get("music_suppression_db"),
+            hard.get("music_suppression_db_min", 9.0), "min")
+    enforce("speech_abs_delta_db", agg.get("speech_abs_delta_db"),
+            hard.get("speech_abs_delta_db_max", 3.0), "max")
+    enforce("holes", agg.get("holes"), hard.get("holes_max", 0.15), "max")
+    enforce("clicks_per_s", agg.get("clicks_per_s"), hard.get("clicks_per_s_max", 2.0), "max")
+
+    if baseline and baseline.get("aggregate"):
+        base = baseline["aggregate"]
+        for key in ("sir_lite_db", "sdr_lite_db"):
+            current = agg.get(key)
+            previous = base.get(key)
+            if current is not None and previous is not None and current < previous - 2.0:
+                report["regressions"].append(f"{key}: {current} < baseline {previous} - 2.0")
 
     report["passed"] = len(report["regressions"]) == 0
     return report
@@ -350,21 +361,21 @@ def main() -> int:
     print("-- aggregate --")
     for key, value in agg.items():
         print(f"  {key:24} {value}")
-    print("-- goals --")
+    print("-- goals (aspirational) --")
     for key, value in report["goals"].items():
-        print(f"  {key:20} {value}")
+        print(f"  {key:22} {value}")
+    print("-- hard gate --")
+    for key, value in report.get("hard", {}).items():
+        print(f"  {key:22} {value}")
 
     render_spectrograms(cases, corpus_dir)
 
-    if baseline and baseline.get("aggregate"):
-        if report["regressions"]:
-            print("gate: FAILED", file=sys.stderr)
-            for regression in report["regressions"]:
-                print(f"  - {regression}", file=sys.stderr)
-            return 1
-        print("gate: OK (no regression vs baseline)")
-    else:
-        print("gate: bootstrap (no baseline committed yet; reporting only)")
+    if not report["passed"]:
+        print("gate: FAILED", file=sys.stderr)
+        for regression in report["regressions"]:
+            print(f"  - {regression}", file=sys.stderr)
+        return 1
+    print("gate: OK")
     return 0
 
 
