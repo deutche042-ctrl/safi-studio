@@ -180,6 +180,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     sendResponse({ ok: true, strength });
     return false;
   }
+  if (payload.command === 'diagnostics') {
+    sendResponse({
+      ok: true,
+      state: audioContext ? 'active' : 'idle',
+      engineReady,
+      sampleRate: audioContext?.sampleRate ?? null,
+      stats: pipeline ? pipeline.stats() : null,
+      heartbeat: pipeline ? pipeline.heartbeat() : null,
+    });
+    return false;
+  }
   if (payload.command === 'ping') {
     sendResponse({
       ok: true,

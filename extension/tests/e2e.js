@@ -104,7 +104,9 @@ document.getElementById('start').addEventListener('click', async () => {
       return;
     }
 
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    const waitParam = Number(new URLSearchParams(window.location.search).get('wait') ?? '1500');
+    const waitMs = Number.isFinite(waitParam) && waitParam > 0 ? waitParam : 1500;
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
 
     const l = readRms(left);
     const r = readRms(right);

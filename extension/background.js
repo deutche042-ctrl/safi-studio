@@ -140,6 +140,9 @@ async function handleMessage(message) {
   if (message.type === 'fullscreen') {
     return controller.onFullscreen(message.active);
   }
+  if (message.type === 'diagnostics') {
+    return controller.diagnostics();
+  }
   return { ok: false, code: ERRORS.E_SCHEMA, state: controller.state };
 }
 
