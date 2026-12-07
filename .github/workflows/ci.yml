@@ -19,7 +19,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # Soak and release dispatches on main must not cancel each other.
+  group: ci-${{ github.ref }}-${{ inputs.release_tag || 'none' }}-${{ inputs.soak_minutes || 'none' }}
   cancel-in-progress: true
 
 env:
