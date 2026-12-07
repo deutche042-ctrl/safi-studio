@@ -1,39 +1,78 @@
-/* Extension-page harness: modulates a 440 Hz tone, runs it through the real
- * worklet -> SAB -> worker -> WASM pipeline, and measures the analyser output. */
+/* Extension-page harness: center speech-like tone + hard-panned side tone run
+ * through the real worklet -> SAB -> worker -> WASM pipeline. Asserts that the
+ * side is attenuated and the center survives. */
 import { createPipeline } from '../shared/pipeline.js';
 
 window.__safiResult = undefined;
 
+function makeAnalyser(context) {
+  const analyser = context.createAnalyser();
+  analyser.fftSize = 2048;
+  analyser.smoothingTimeConstant = 0;
+  return analyser;
+}
+
+function readRms(analyser) {
+  const data = new Float32Array(analyser.fftSize);
+  analyser.getFloatTimeDomainData(data);
+  let sum = 0.0;
+  let peak = 0.0;
+  let finite = true;
+  for (const value of data) {
+    if (!Number.isFinite(value)) {
+      finite = false;
+    }
+    sum += value * value;
+    peak = Math.max(peak, Math.abs(value));
+  }
+  return { rms: Math.sqrt(sum / data.length), peak, finite, data };
+}
+
 document.getElementById('start').addEventListener('click', async () => {
   let audioContext = null;
   let pipeline = null;
-  let oscillator = null;
-  let lfo = null;
+  const nodes = [];
   try {
     audioContext = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
     await audioContext.resume();
 
-    oscillator = audioContext.createOscillator();
-    oscillator.type = 'sine';
-    oscillator.frequency.value = 440;
+    const merger = audioContext.createChannelMerger(2);
 
-    const envelope = audioContext.createGain();
-    envelope.gain.value = 0.5;
-
-    lfo = audioContext.createOscillator();
+    const centerOsc = audioContext.createOscillator();
+    centerOsc.type = 'sine';
+    centerOsc.frequency.value = 440;
+    const centerEnvelope = audioContext.createGain();
+    centerEnvelope.gain.value = 0.35;
+    const lfo = audioContext.createOscillator();
     lfo.frequency.value = 3;
     const lfoDepth = audioContext.createGain();
-    lfoDepth.gain.value = 0.5;
+    lfoDepth.gain.value = 0.35;
     lfo.connect(lfoDepth);
-    lfoDepth.connect(envelope.gain);
+    lfoDepth.connect(centerEnvelope.gain);
+    centerOsc.connect(centerEnvelope);
+    centerEnvelope.connect(merger, 0, 0);
+    centerEnvelope.connect(merger, 0, 1);
 
-    oscillator.connect(envelope);
-    oscillator.start();
+    const sideOsc = audioContext.createOscillator();
+    sideOsc.type = 'sine';
+    sideOsc.frequency.value = 300;
+    const sideGain = audioContext.createGain();
+    sideGain.gain.value = 0.35;
+    const inverter = audioContext.createGain();
+    inverter.gain.value = -1;
+    sideOsc.connect(sideGain);
+    sideGain.connect(merger, 0, 0);
+    sideGain.connect(inverter);
+    inverter.connect(merger, 0, 1);
+
+    centerOsc.start();
+    sideOsc.start();
     lfo.start();
+    nodes.push(centerOsc, sideOsc, lfo);
 
     pipeline = await createPipeline({
       audioContext,
-      source: envelope,
+      source: merger,
       channels: 2,
       sampleRate: audioContext.sampleRate,
       workerUrl: '../dsp-worker.js',
@@ -43,31 +82,34 @@ document.getElementById('start').addEventListener('click', async () => {
       },
     });
 
-    const analyser = audioContext.createAnalyser();
-    analyser.fftSize = 2048;
-    pipeline.node.connect(analyser);
+    const splitter = audioContext.createChannelSplitter(2);
+    const left = makeAnalyser(audioContext);
+    const right = makeAnalyser(audioContext);
+    pipeline.node.connect(splitter);
+    splitter.connect(left, 0);
+    splitter.connect(right, 1);
 
     await new Promise((resolve) => setTimeout(resolve, 1500));
 
-    const data = new Float32Array(analyser.fftSize);
-    analyser.getFloatTimeDomainData(data);
-    let sum = 0.0;
-    let peak = 0.0;
-    let finite = true;
-    for (const value of data) {
-      if (!Number.isFinite(value)) {
-        finite = false;
-      }
-      sum += value * value;
-      peak = Math.max(peak, Math.abs(value));
+    const l = readRms(left);
+    const r = readRms(right);
+    let midSum = 0.0;
+    let sideSum = 0.0;
+    for (let i = 0; i < l.data.length; i += 1) {
+      const mid = 0.5 * (l.data[i] + r.data[i]);
+      const side = 0.5 * (l.data[i] - r.data[i]);
+      midSum += mid * mid;
+      sideSum += side * side;
     }
-    const rms = Math.sqrt(sum / data.length);
+    const midRms = Math.sqrt(midSum / l.data.length);
+    const sideRms = Math.sqrt(sideSum / l.data.length);
 
     window.__safiResult = {
-      ok: finite && rms > 0.005,
-      rms,
-      peak,
-      finite,
+      ok: l.finite && r.finite && midRms > 0.05 && sideRms < 0.05,
+      midRms,
+      sideRms,
+      peak: Math.max(l.peak, r.peak),
+      finite: l.finite && r.finite,
       sampleRate: audioContext.sampleRate,
       crossOriginIsolated: globalThis.crossOriginIsolated === true,
       stats: pipeline.stats(),
@@ -81,14 +123,15 @@ document.getElementById('start').addEventListener('click', async () => {
       crossOriginIsolated: globalThis.crossOriginIsolated === true,
     };
   } finally {
+    for (const node of nodes) {
+      try {
+        node.stop();
+      } catch {
+        /* already stopped */
+      }
+    }
     if (pipeline) {
       pipeline.stop();
-    }
-    if (oscillator) {
-      oscillator.stop();
-    }
-    if (lfo) {
-      lfo.stop();
     }
     if (audioContext) {
       await audioContext.close().catch(() => {});
