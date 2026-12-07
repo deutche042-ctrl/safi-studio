@@ -9,31 +9,35 @@
   <body>
     <main class="card">
       <header>
-        <h1>Safi Studio</h1>
-        <p class="tagline">فصل الكلام عن الموسيقى — محلي بالكامل</p>
+        <h1 data-i18n="title">Safi Studio</h1>
+        <p class="tagline" data-i18n="tagline">فصل الكلام عن الموسيقى — محلي بالكامل</p>
       </header>
 
       <section class="status" aria-live="polite">
         <span id="dot" class="dot" data-state="idle"></span>
-        <span id="status">جاهز</span>
+        <span id="status" data-i18n="statusIdle">جاهز</span>
       </section>
 
       <section class="actions">
-        <button id="start" type="button" class="primary">تشغيل</button>
-        <button id="stop" type="button" class="secondary" disabled>إيقاف</button>
+        <button id="start" type="button" class="primary" data-i18n="start">تشغيل</button>
+        <button id="stop" type="button" class="secondary" disabled data-i18n="stop">إيقاف</button>
       </section>
 
       <section class="setting">
         <label for="strength">
-          <span>قوة الفصل</span>
+          <span data-i18n="strength">قوة الفصل</span>
           <span id="strengthValue">100%</span>
         </label>
         <input id="strength" type="range" min="0" max="100" step="5" value="100" />
       </section>
 
-      <button id="diagnostics" type="button" class="secondary wide">نسخ التشخيص</button>
+      <button id="diagnostics" type="button" class="secondary wide" data-i18n="diagnostics">
+        نسخ التشخيص
+      </button>
 
-      <p id="detail" class="detail">لا شبكة، لا تيليمتري. أي فشل يعيد الصوت الأصلي.</p>
+      <p id="detail" class="detail" data-i18n="detail">
+        لا شبكة، لا تيليمتري. أي فشل يعيد الصوت الأصلي.
+      </p>
     </main>
     <script type="module" src="popup.js"></script>
   </body>

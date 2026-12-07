@@ -5,6 +5,7 @@
  */
 import { ERRORS, validateEnvelope } from './shared/protocol.js';
 import { createPipeline } from './shared/pipeline.js';
+import { HEAP_LIMIT_BYTES, evaluateMemory } from './shared/memory-governor.js';
 
 let audioContext = null;
 let mediaStream = null;
@@ -14,6 +15,30 @@ let engineReady = false;
 let audioWatchdog = null;
 let lastHeartbeat = -1;
 let staleChecks = 0;
+let memoryTimer = null;
+let memoryStats = { usedHeapBytes: 0, limitBytes: HEAP_LIMIT_BYTES };
+
+function stopMemoryGovernor() {
+  if (memoryTimer !== null) {
+    clearInterval(memoryTimer);
+    memoryTimer = null;
+  }
+}
+
+function startMemoryGovernor() {
+  stopMemoryGovernor();
+  memoryTimer = setInterval(() => {
+    const used = performance.memory?.usedJSHeapSize;
+    memoryStats = {
+      usedHeapBytes: Number.isFinite(used) ? used : 0,
+      limitBytes: HEAP_LIMIT_BYTES,
+    };
+    const verdict = evaluateMemory(memoryStats);
+    if (!verdict.ok) {
+      failOpen(verdict.code);
+    }
+  }, 5000);
+}
 
 function stopAudioWatchdog() {
   if (audioWatchdog !== null) {
@@ -55,6 +80,7 @@ function reportFault(code) {
 
 function failOpen(code) {
   stopAudioWatchdog();
+  stopMemoryGovernor();
   if (pipeline) {
     pipeline.stop();
     pipeline = null;
@@ -71,6 +97,7 @@ function failOpen(code) {
 
 function teardown() {
   stopAudioWatchdog();
+  stopMemoryGovernor();
   if (pipeline) {
     pipeline.stop();
     pipeline = null;
@@ -134,6 +161,7 @@ async function start(payload) {
     }
     engineReady = true;
     startAudioWatchdog();
+    startMemoryGovernor();
   } catch (error) {
     teardown();
     return { ok: false, code: error?.code ?? ERRORS.E_ENGINE };
@@ -188,6 +216,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       sampleRate: audioContext?.sampleRate ?? null,
       stats: pipeline ? pipeline.stats() : null,
       heartbeat: pipeline ? pipeline.heartbeat() : null,
+      memory: memoryStats,
     });
     return false;
   }

@@ -36,6 +36,9 @@ REQUIRED_FILES = [
     "shared/state-machine.js",
     "shared/pipeline.js",
     "shared/controller.js",
+    "shared/memory-governor.js",
+    "_locales/ar/messages.json",
+    "_locales/en/messages.json",
 ]
 REMOTE_URL = re.compile(r"https?://", re.IGNORECASE)
 
@@ -81,6 +84,45 @@ def check_manifest() -> None:
     if manifest.get("action", {}).get("default_popup") != "popup.html":
         fail("action.default_popup must be popup.html")
 
+    if manifest.get("default_locale") not in {"ar", "en"}:
+        fail("default_locale must be ar or en")
+    for field in ("name", "description"):
+        value = manifest.get(field, "")
+        if not (value.startswith("__MSG_") and value.endswith("__")):
+            fail(f"{field} must use a __MSG_ placeholder")
+
+
+def check_locales() -> None:
+    locale_keys: dict[str, set[str]] = {}
+    for locale in ("ar", "en"):
+        path = EXT / "_locales" / locale / "messages.json"
+        if not path.is_file():
+            fail(f"missing locale: {locale}")
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            fail(f"invalid JSON in {locale}/messages.json")
+            continue
+        if not data:
+            fail(f"empty locale: {locale}")
+            continue
+        for key, entry in data.items():
+            if not isinstance(entry, dict) or not entry.get("message"):
+                fail(f"{locale}.{key} must have a message")
+        locale_keys[locale] = set(data)
+
+    if len(locale_keys) == 2 and locale_keys["ar"] != locale_keys["en"]:
+        fail(f"locale key mismatch: {sorted(locale_keys['ar'] ^ locale_keys['en'])}")
+
+    popup = (EXT / "popup.html").read_text(encoding="utf-8")
+    used = set(re.findall(r'data-i18n="([^"]+)"', popup))
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    default_locale = manifest.get("default_locale", "ar")
+    missing = used - locale_keys.get(default_locale, set())
+    if missing:
+        fail(f"popup uses missing i18n keys: {sorted(missing)}")
+
 
 def check_files() -> None:
     for relative in REQUIRED_FILES:
@@ -110,6 +152,7 @@ def check_inline_scripts() -> None:
 def main() -> int:
     check_manifest()
     check_files()
+    check_locales()
     check_no_remote_code()
     check_inline_scripts()
 
@@ -124,6 +167,7 @@ def main() -> int:
     print("  permissions: allowlisted, no host_permissions")
     print("  CSP: self + wasm-unsafe-eval, no inline scripts")
     print("  no remote URLs in shipped code")
+    print("  i18n: ar/en locales match, popup keys resolve")
     return 0
 
 

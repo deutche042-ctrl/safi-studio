@@ -7,25 +7,42 @@ const strengthInput = document.getElementById('strength');
 const strengthValue = document.getElementById('strengthValue');
 const diagnosticsButton = document.getElementById('diagnostics');
 
+function message(key, fallback) {
+  const value = chrome.i18n.getMessage(key);
+  return value || fallback;
+}
+
+const uiLanguage = (chrome.i18n.getUILanguage?.() ?? 'ar').toLowerCase();
+const isArabic = uiLanguage.startsWith('ar');
+document.documentElement.lang = isArabic ? 'ar' : 'en';
+document.documentElement.dir = isArabic ? 'rtl' : 'ltr';
+for (const element of document.querySelectorAll('[data-i18n]')) {
+  const value = chrome.i18n.getMessage(element.dataset.i18n);
+  if (value) {
+    element.textContent = value;
+  }
+}
+
 const STATE_LABELS = {
-  idle: 'جاهز',
-  starting: 'بيبدأ…',
-  active: 'شغال',
-  degraded: 'وضع آمن — الصوت الأصلي',
-  stopping: 'بيوقف…',
-  error: 'خطأ',
+  idle: message('statusIdle', 'جاهز'),
+  starting: message('statusStarting', 'بيبدأ…'),
+  active: message('statusActive', 'شغال'),
+  degraded: message('statusDegraded', 'وضع آمن — الصوت الأصلي'),
+  stopping: message('statusStopping', 'بيوقف…'),
+  error: message('statusError', 'خطأ'),
 };
 
 const ERROR_LABELS = {
-  E_DRM: 'الصوت محمي (DRM) — الالتقاط غير مسموح.',
-  E_NO_AUDIO: 'مفيش صوت في التاب.',
-  E_CAPTURE: 'فشل التقاط صوت التاب.',
-  E_ENGINE: 'المحرك غير محمّل — رجع الصوت الأصلي.',
-  E_OFFSCREEN: 'فشل تشغيل الـoffscreen.',
-  E_TAB_CLOSED: 'التاب اتقفل.',
-  E_TIMEOUT: 'انتهت مهلة الأمر.',
-  E_BUSY: 'فيه جلسة شغالة بالفعل.',
-  E_SCHEMA: 'رسالة غير صالحة.',
+  E_DRM: message('errDrm', 'الصوت محمي (DRM) — الالتقاط غير مسموح.'),
+  E_NO_AUDIO: message('errNoAudio', 'مفيش صوت في التاب.'),
+  E_CAPTURE: message('errCapture', 'فشل التقاط صوت التاب.'),
+  E_ENGINE: message('errEngine', 'المحرك غير محمّل — رجع الصوت الأصلي.'),
+  E_OFFSCREEN: message('errOffscreen', 'فشل تشغيل الـoffscreen.'),
+  E_TAB_CLOSED: message('errTabClosed', 'التاب اتقفل.'),
+  E_TIMEOUT: message('errTimeout', 'انتهت مهلة الأمر.'),
+  E_BUSY: message('errBusy', 'فيه جلسة شغالة بالفعل.'),
+  E_SCHEMA: message('errSchema', 'رسالة غير صالحة.'),
+  E_MEMORY: message('errMemory', 'الذاكرة فوق الحد — رجع الصوت الأصلي.'),
 };
 
 function render(state, message) {
@@ -77,7 +94,7 @@ diagnosticsButton.addEventListener('click', async () => {
   const text = JSON.stringify(response?.diagnostics ?? response ?? {}, null, 2);
   try {
     await navigator.clipboard.writeText(text);
-    detail.textContent = 'اتنسخ التشخيص للحافظة.';
+    detail.textContent = message('copied', 'اتنسخ التشخيص للحافظة.');
   } catch {
     detail.textContent = text.slice(0, 140);
   }
@@ -103,9 +120,13 @@ startButton.addEventListener('click', async () => {
   const response = await send({ type: 'start', tabId: tab.id, streamId });
   render(response?.state ?? 'idle');
   if (!response?.ok) {
-    detail.textContent = ERROR_LABELS[response?.code] ?? 'فشل غير معروف.';
+    detail.textContent =
+      ERROR_LABELS[response?.code] ?? message('errUnknown', 'فشل غير معروف.');
   } else if (response.mode === 'passthrough') {
-    detail.textContent = 'المحرك جاهز؛ مسار المعالجة الكامل هو الخطوة التالية (P3-2).';
+    detail.textContent = message(
+      'passthroughNote',
+      'المحرك جاهز لكن مسار المعالجة غير مفعّل.',
+    );
   }
 });
 

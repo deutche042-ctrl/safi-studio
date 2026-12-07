@@ -30,6 +30,10 @@ tests/e2e.html/js                Harness حقيقي: oscillator → worklet → 
   يوقف الجلسة ويعيد الصوت الأصلي.
 - **fullscreen:** حقن خفيف عبر `activeTab` + `scripting` يستمع لـ`fullscreenchange`
   ويستخدمه كفحص حياة للمسار — لا يوقف الالتقاط.
+- **memory governor:** فحص كل 5s لـ`performance.memory`؛ تجاوز 256MB → fail-open
+  (`E_MEMORY`). محرك T1 نفسه بذاكرة WASM ثابتة 64MB.
+- **i18n:** `_locales/ar` و`_locales/en`، `default_locale=ar`، والـpopup يتبع لغة
+  المتصفح مع RTL/LTR تلقائي. مفاتيح الاثنين متطابقة (يفحصها الـstatic gate).
 
 ## البناء والتغليف (CI فقط)
 
