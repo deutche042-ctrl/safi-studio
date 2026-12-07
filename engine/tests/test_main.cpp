@@ -29,7 +29,9 @@ void check(bool ok, const char* label) {
 constexpr float kTwoPi = 6.28318530717958647692f;
 
 std::vector<float> run_engine(const std::vector<float>& input, int sample_rate,
-                              int channels, float strength, int block) {
+                              int channels, float strength, int block,
+                              int32_t profile = SAFI_PROFILE_BALANCED,
+                              float ducking = 0.55f) {
   std::vector<float> output(input.size(), 0.0f);
   safi_dsp_t* dsp = safi_dsp_create(sample_rate, channels);
   if (dsp == nullptr) {
@@ -37,6 +39,8 @@ std::vector<float> run_engine(const std::vector<float>& input, int sample_rate,
   }
   safi_dsp_set_mode(dsp, SAFI_MODE_QDSP);
   safi_dsp_set_strength(dsp, strength);
+  safi_dsp_set_profile(dsp, profile);
+  safi_dsp_set_ducking(dsp, ducking);
   const int total_frames = static_cast<int>(input.size() / channels);
   for (int offset = 0; offset < total_frames; offset += block) {
     const int frames =
@@ -373,6 +377,153 @@ void test_mono_and_strength() {
   check(max_error < 5e-3f, "strength 0 follows the latency-aligned dry path");
 }
 
+void test_profiles_and_loudness() {
+  constexpr int kSampleRate = 48000;
+  constexpr int kFrames = kSampleRate * 2;
+  std::vector<float> input(static_cast<size_t>(kFrames) * 2, 0.0f);
+  std::vector<float> center_input(static_cast<size_t>(kFrames), 0.0f);
+  std::vector<float> side_input(static_cast<size_t>(kFrames), 0.0f);
+
+  for (int i = 0; i < kFrames; ++i) {
+    const float t = static_cast<float>(i) / static_cast<float>(kSampleRate);
+    const float envelope = 0.5f + 0.5f * std::sin(kTwoPi * 3.0f * t);
+    const float center =
+        0.35f * envelope * (std::sin(kTwoPi * 440.0f * t) +
+                            0.5f * std::sin(kTwoPi * 880.0f * t));
+    const float side = 0.35f * std::sin(kTwoPi * 300.0f * t);
+    center_input[i] = center;
+    side_input[i] = side;
+    input[2 * i] = center + side;
+    input[2 * i + 1] = center - side;
+  }
+
+  const auto measure = [&](const std::vector<float>& output, float& mid, float& side) {
+    double mid_sum = 0.0;
+    double side_sum = 0.0;
+    size_t count = 0;
+    for (size_t i = static_cast<size_t>(kSampleRate); i < static_cast<size_t>(kFrames); ++i) {
+      const double m = 0.5 * (output[2 * i] + output[2 * i + 1]);
+      const double s = 0.5 * (output[2 * i] - output[2 * i + 1]);
+      mid_sum += m * m;
+      side_sum += s * s;
+      ++count;
+    }
+    mid = static_cast<float>(std::sqrt(mid_sum / count));
+    side = static_cast<float>(std::sqrt(side_sum / count));
+  };
+
+  double mid_in_sum = 0.0;
+  double side_in_sum = 0.0;
+  for (size_t i = static_cast<size_t>(kSampleRate); i < static_cast<size_t>(kFrames); ++i) {
+    mid_in_sum += static_cast<double>(center_input[i]) * center_input[i];
+    side_in_sum += static_cast<double>(side_input[i]) * side_input[i];
+  }
+  const float mid_in = static_cast<float>(std::sqrt(mid_in_sum / kSampleRate));
+  const float side_in = static_cast<float>(std::sqrt(side_in_sum / kSampleRate));
+
+  const std::vector<float> balanced =
+      run_engine(input, kSampleRate, 2, 1.0f, 128, SAFI_PROFILE_BALANCED, 1.0f);
+  const std::vector<float> strong =
+      run_engine(input, kSampleRate, 2, 1.0f, 128, SAFI_PROFILE_STRONG_MUSIC, 1.0f);
+  const std::vector<float> natural =
+      run_engine(input, kSampleRate, 2, 1.0f, 128, SAFI_PROFILE_NATURAL, 1.0f);
+
+  float balanced_mid = 0.0f;
+  float balanced_side = 0.0f;
+  float strong_mid = 0.0f;
+  float strong_side = 0.0f;
+  float natural_mid = 0.0f;
+  float natural_side = 0.0f;
+  measure(balanced, balanced_mid, balanced_side);
+  measure(strong, strong_mid, strong_side);
+  measure(natural, natural_mid, natural_side);
+
+  std::printf(
+      "     profiles: mid in %.4f -> balanced %.4f / strong %.4f / natural %.4f\n",
+      mid_in, balanced_mid, strong_mid, natural_mid);
+  std::printf(
+      "     profiles: side in %.4f -> balanced %.4f / strong %.4f / natural %.4f\n",
+      side_in, balanced_side, strong_side, natural_side);
+
+  check(balanced_mid > 0.6f * mid_in, "balanced keeps the voice level");
+  check(balanced_mid < 1.8f * mid_in, "balanced does not over-boost the voice");
+  check(balanced_side < 0.4f * side_in, "balanced attenuates side music");
+  check(natural_mid >= balanced_mid * 0.95f, "natural keeps at least as much voice");
+  check(strong_side <= balanced_side * 1.05f, "strong removes at least as much side");
+  check(natural_side >= strong_side, "natural keeps more side ambience");
+}
+
+void test_stationary_music_suppressed() {
+  constexpr int kSampleRate = 48000;
+  constexpr int kFrames = kSampleRate * 2;
+  std::vector<float> input(static_cast<size_t>(kFrames) * 2, 0.0f);
+  for (int i = 0; i < kFrames; ++i) {
+    const float value =
+        0.45f * std::sin(kTwoPi * 440.0f * static_cast<float>(i) /
+                         static_cast<float>(kSampleRate));
+    input[2 * i] = value;
+    input[2 * i + 1] = value;
+  }
+
+  const auto tail_rms = [&](const std::vector<float>& output) {
+    double sum = 0.0;
+    size_t count = 0;
+    for (size_t i = static_cast<size_t>(kSampleRate); i < static_cast<size_t>(kFrames); ++i) {
+      const double value = output[2 * i];
+      sum += value * value;
+      ++count;
+    }
+    return static_cast<float>(std::sqrt(sum / count));
+  };
+
+  const float input_rms = 0.45f / std::sqrt(2.0f);
+  const std::vector<float> balanced =
+      run_engine(input, kSampleRate, 2, 1.0f, 128, SAFI_PROFILE_BALANCED, 1.0f);
+  const std::vector<float> strong =
+      run_engine(input, kSampleRate, 2, 1.0f, 128, SAFI_PROFILE_STRONG_MUSIC, 1.0f);
+  const float balanced_rms = tail_rms(balanced);
+  const float strong_rms = tail_rms(strong);
+
+  std::printf("     stationary: in %.4f -> balanced %.4f / strong %.4f\n",
+              input_rms, balanced_rms, strong_rms);
+  check(balanced_rms < 0.8f * input_rms, "balanced attenuates stationary center music");
+  check(strong_rms < 0.6f * input_rms, "strong profile suppresses stationary center music");
+}
+
+void test_ducking_switch() {
+  constexpr int kSampleRate = 48000;
+  constexpr int kFrames = kSampleRate * 2;
+  std::vector<float> input(static_cast<size_t>(kFrames) * 2, 0.0f);
+  for (int i = 0; i < kFrames; ++i) {
+    const float value =
+        0.35f * std::sin(kTwoPi * 300.0f * static_cast<float>(i) /
+                         static_cast<float>(kSampleRate));
+    input[2 * i] = value;
+    input[2 * i + 1] = -value;
+  }
+
+  const auto tail_rms = [&](const std::vector<float>& output) {
+    double sum = 0.0;
+    size_t count = 0;
+    for (size_t i = static_cast<size_t>(kSampleRate); i < static_cast<size_t>(kFrames); ++i) {
+      const double value = output[2 * i];
+      sum += value * value;
+      ++count;
+    }
+    return static_cast<float>(std::sqrt(sum / count));
+  };
+
+  const std::vector<float> ducked =
+      run_engine(input, kSampleRate, 2, 1.0f, 128, SAFI_PROFILE_BALANCED, 0.55f);
+  const std::vector<float> open =
+      run_engine(input, kSampleRate, 2, 1.0f, 128, SAFI_PROFILE_BALANCED, 1.0f);
+  const float ducked_rms = tail_rms(ducked);
+  const float open_rms = tail_rms(open);
+
+  std::printf("     ducking: off %.4f -> on %.4f\n", open_rms, ducked_rms);
+  check(ducked_rms < open_rms * 0.9f, "ducking lowers music when no voice is present");
+}
+
 void test_determinism() {
   std::mt19937 rng(777U);
   std::uniform_real_distribution<float> dist(-0.5f, 0.5f);
@@ -434,6 +585,9 @@ int main() {
   test_stft_reconstruction();
   test_latency();
   test_separation();
+  test_profiles_and_loudness();
+  test_stationary_music_suppressed();
+  test_ducking_switch();
   test_mono_and_strength();
   test_determinism();
   test_reset_and_modes();

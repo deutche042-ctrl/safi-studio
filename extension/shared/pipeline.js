@@ -42,6 +42,8 @@ export async function createPipeline({
   channels = 2,
   sampleRate,
   strength = 1.0,
+  profile = 0,
+  ducking = 0.55,
   workerUrl = 'dsp-worker.js',
   workletUrl = 'worklets/ring-buffer-worklet.js',
   onFault = () => {},
@@ -59,11 +61,16 @@ export async function createPipeline({
   const strengthBits = new Float32Array(1);
   const strengthInts = new Int32Array(strengthBits.buffer);
 
+  function writeFloat(index, value) {
+    strengthBits[0] = value;
+    Atomics.store(paramI32, index, strengthInts[0]);
+  }
   function writeStrength(value) {
-    strengthBits[0] = clamp01(value);
-    Atomics.store(paramI32, 0, strengthInts[0]);
+    writeFloat(0, clamp01(value));
   }
   writeStrength(strength);
+  Atomics.store(paramI32, 1, profile === 1 || profile === 2 ? profile : 0);
+  writeFloat(2, ducking);
 
   const worker = new Worker(workerUrl, { type: 'module' });
   const ready = new Promise((resolve, reject) => {
@@ -92,6 +99,8 @@ export async function createPipeline({
     channels,
     sampleRate: sampleRate ?? audioContext.sampleRate,
     strength: clamp01(strength),
+    profile,
+    ducking,
   });
 
   try {
@@ -167,6 +176,16 @@ export async function createPipeline({
     setStrength(value) {
       writeStrength(value);
       return clamp01(value);
+    },
+    setProfile(value) {
+      const next = value === 1 || value === 2 ? value : 0;
+      Atomics.store(paramI32, 1, next);
+      return next;
+    },
+    setDucking(value) {
+      const next = Number.isFinite(value) ? value : 0.55;
+      writeFloat(2, next);
+      return next;
     },
   };
 }

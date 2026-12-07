@@ -39,9 +39,11 @@ export function createController({ effects, config = {} }) {
   let watchdogMisses = 0;
   let watchdogBusy = false;
   let strength = 1.0;
+  let profile = 0;
+  let ducking = 0.55;
 
   function snapshot() {
-    return { state, session, tabId, seq, strength };
+    return { state, session, tabId, seq, strength, profile, ducking };
   }
 
   function normalizeStrength(value) {
@@ -50,6 +52,19 @@ export function createController({ effects, config = {} }) {
       return 1.0;
     }
     return number < 0 ? 0 : number > 1 ? 1 : number;
+  }
+
+  function normalizeProfile(value) {
+    const number = Number(value);
+    return number === 1 || number === 2 ? number : 0;
+  }
+
+  function normalizeDucking(value) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) {
+      return 0.55;
+    }
+    return number < 0.1 ? 0.1 : number > 1 ? 1 : number;
   }
 
   function publish() {
@@ -186,6 +201,8 @@ export function createController({ effects, config = {} }) {
         tabId,
         streamId: request.streamId,
         strength,
+        profile,
+        ducking,
       });
       if (response?.ok && response.mode === 'processed') {
         advance(Event.READY);
@@ -244,16 +261,28 @@ export function createController({ effects, config = {} }) {
   }
 
   function ping() {
-    return { ok: true, state, session, strength };
+    return { ok: true, state, session, strength, profile, ducking };
+  }
+
+  async function setSettings(values = {}) {
+    if (values.strength !== undefined) {
+      strength = normalizeStrength(values.strength);
+    }
+    if (values.profile !== undefined) {
+      profile = normalizeProfile(values.profile);
+    }
+    if (values.ducking !== undefined) {
+      ducking = normalizeDucking(values.ducking);
+    }
+    publish();
+    if (isRunning(state)) {
+      await dispatch('set', { strength, profile, ducking });
+    }
+    return { ok: true, strength, profile, ducking };
   }
 
   async function setStrength(value) {
-    strength = normalizeStrength(value);
-    publish();
-    if (isRunning(state)) {
-      await dispatch('set', { strength });
-    }
-    return { ok: true, strength };
+    return setSettings({ strength: value });
   }
 
   /* Tab follow: SPA/full navigations keep the same tabCapture stream, so the
@@ -304,6 +333,8 @@ export function createController({ effects, config = {} }) {
     tabId = Number.isInteger(saved.tabId) ? saved.tabId : null;
     seq = Number.isInteger(saved.seq) ? saved.seq : 0;
     strength = normalizeStrength(saved.strength);
+    profile = normalizeProfile(saved.profile);
+    ducking = normalizeDucking(saved.ducking);
     const known = Object.values(State);
     state = known.includes(saved.state) ? saved.state : State.IDLE;
     if (state === State.ACTIVE) {
@@ -322,6 +353,7 @@ export function createController({ effects, config = {} }) {
     ping,
     restore,
     setStrength,
+    setSettings,
     onTabNavigated,
     onFullscreen,
     diagnostics,

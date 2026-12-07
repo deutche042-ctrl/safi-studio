@@ -77,6 +77,14 @@ struct safi_dsp {
   float* time_median = nullptr;
   float* freq_median = nullptr;
   float* band_gain = nullptr;
+  float* mod_mask = nullptr;
+
+  int32_t profile = SAFI_PROFILE_BALANCED;
+  float mod_weight = 0.35f;
+  float gate_floor = 0.22f;
+  float side_scale = 1.0f;
+  float duck_depth = 0.55f;
+  float makeup = 1.0f;
 
   float smooth_up = 0.0f;
   float smooth_down = 0.0f;
@@ -89,6 +97,29 @@ struct safi_dsp {
 };
 
 namespace {
+
+void apply_profile(safi_dsp* dsp, int32_t profile) {
+  switch (profile) {
+    case SAFI_PROFILE_STRONG_MUSIC:
+      dsp->mod_weight = 0.15f;
+      dsp->gate_floor = 0.15f;
+      dsp->side_scale = 0.70f;
+      break;
+    case SAFI_PROFILE_NATURAL:
+      dsp->mod_weight = 0.75f;
+      dsp->gate_floor = 0.30f;
+      dsp->side_scale = 1.50f;
+      break;
+    case SAFI_PROFILE_BALANCED:
+    default:
+      profile = SAFI_PROFILE_BALANCED;
+      dsp->mod_weight = 0.35f;
+      dsp->gate_floor = 0.22f;
+      dsp->side_scale = 1.0f;
+      break;
+  }
+  dsp->profile = profile;
+}
 
 void release(safi_dsp* dsp) {
   if (dsp == nullptr) {
@@ -112,6 +143,7 @@ void release(safi_dsp* dsp) {
   free_floats(dsp->time_median);
   free_floats(dsp->freq_median);
   free_floats(dsp->band_gain);
+  free_floats(dsp->mod_mask);
   delete dsp;
 }
 
@@ -130,6 +162,8 @@ void reset_state(safi_dsp* dsp) {
   std::memset(dsp->mask_smooth, 0, static_cast<size_t>(safi::kBins) * sizeof(float));
   std::memset(dsp->noise_est, 0, static_cast<size_t>(safi::kBins) * sizeof(float));
   std::memset(dsp->prev_mag, 0, static_cast<size_t>(safi::kBins) * sizeof(float));
+  std::memset(dsp->mod_mask, 0, static_cast<size_t>(safi::kBins) * sizeof(float));
+  dsp->makeup = 1.0f;
   dsp->in_fill = 0;
   dsp->out_head = 0;
   dsp->out_len = 0;
@@ -214,10 +248,24 @@ void process_hop(safi_dsp* dsp) {
 
   float scratch[safi::kMedianSpan];
   for (int k = 0; k < bins; ++k) {
+    float sum = 0.0f;
+    float sumsq = 0.0f;
     for (int f = 0; f < dsp->frame_count; ++f) {
-      scratch[f] = dsp->frame_hist[f * bins + k];
+      const float value = dsp->frame_hist[f * bins + k];
+      scratch[f] = value;
+      sum += value;
+      sumsq += value * value;
     }
     dsp->time_median[k] = safi::median_values(scratch, dsp->frame_count);
+
+    const float count = static_cast<float>(dsp->frame_count) + 1e-9f;
+    const float mean = sum / count;
+    float variance = sumsq / count - mean * mean;
+    if (variance < 0.0f) {
+      variance = 0.0f;
+    }
+    const float cv = std::sqrt(variance) / (mean + 1e-9f);
+    dsp->mod_mask[k] = safi::clampf((cv - 0.10f) / 0.30f, 0.0f, 1.0f);
 
     int low = k - safi::kMedianSpan / 2;
     if (low < 0) {
@@ -280,11 +328,13 @@ void process_hop(safi_dsp* dsp) {
       noise = 0.999f * noise + 0.001f * mag;
     }
     dsp->noise_est[k] = noise;
-    const float gate = safi::wiener_gain(mag, noise, 0.12f);
+    const float gate = safi::wiener_gain(mag, noise, dsp->gate_floor);
+    const float speech_shape =
+        dsp->mod_weight + (1.0f - dsp->mod_weight) * dsp->mod_mask[k];
 
-    float target = center * harmonic_mask * gate;
-    if (target < 0.05f) {
-      target = 0.05f;
+    float target = center * harmonic_mask * speech_shape * gate;
+    if (target < 0.03f) {
+      target = 0.03f;
     }
     float smoothed = dsp->mask_smooth[k];
     if (target > smoothed) {
@@ -314,24 +364,44 @@ void process_hop(safi_dsp* dsp) {
     ++dsp->silence_hops;
   }
   const bool ducked =
-      static_cast<float>(dsp->silence_hops) * hop_seconds >= 0.4f;
-  const float duck_target = ducked ? 0.18f : 1.0f;
+      static_cast<float>(dsp->silence_hops) * hop_seconds >= 1.0f;
+  const float duck_target = ducked ? dsp->duck_depth : 1.0f;
   const float tau = duck_target < dsp->duck_gain ? 0.030f : 0.150f;
   const float duck_coeff = safi::one_pole_coeff(hop_seconds, tau);
   dsp->duck_gain =
       duck_coeff * dsp->duck_gain + (1.0f - duck_coeff) * duck_target;
 
+  /* Level matching: restore the voice to its input level instead of letting
+     suppression turn into a volume drop. Applied to the mid path only so the
+     side attenuation is preserved. */
+  float speech_out_energy = 0.0f;
   for (int k = 0; k < bins; ++k) {
-    const float mask = dsp->mask_smooth[k];
-    const float side = dsp->band_gain[k];
+    const float voice = dsp->mask_smooth[k] * dsp->mag_mid[k];
+    speech_out_energy += voice * voice;
+  }
+  float target_makeup = 1.0f;
+  if (voice_ratio > 0.12f && speech_out_energy > 1e-9f) {
+    target_makeup = safi::clampf(
+        std::sqrt(mid_energy / speech_out_energy), 1.0f, 1.8f);
+  }
+  const float makeup_coeff = safi::one_pole_coeff(hop_seconds, 0.30f);
+  dsp->makeup =
+      makeup_coeff * dsp->makeup + (1.0f - makeup_coeff) * target_makeup;
+
+  for (int k = 0; k < bins; ++k) {
+    const float mid_gain = dsp->mask_smooth[k] * dsp->makeup;
+    float side_gain = dsp->band_gain[k] * dsp->side_scale;
+    if (side_gain > 0.95f) {
+      side_gain = 0.95f;
+    }
     const float mr = dsp->spec_mid[k].r;
     const float mi = dsp->spec_mid[k].i;
     const float sr = dsp->spec_side[k].r;
     const float si = dsp->spec_side[k].i;
-    dsp->spec_l[k].r = mr * mask + sr * side;
-    dsp->spec_l[k].i = mi * mask + si * side;
-    dsp->spec_r[k].r = mr * mask - sr * side;
-    dsp->spec_r[k].i = mi * mask - si * side;
+    dsp->spec_l[k].r = mr * mid_gain + sr * side_gain;
+    dsp->spec_l[k].i = mi * mid_gain + si * side_gain;
+    dsp->spec_r[k].r = mr * mid_gain - sr * side_gain;
+    dsp->spec_r[k].i = mi * mid_gain - si * side_gain;
   }
 
   dsp->stft.synthesize(0, dsp->spec_l);
@@ -441,6 +511,7 @@ safi_dsp_t* safi_dsp_create(int32_t sample_rate, int32_t channels) {
   dsp->time_median = alloc_floats(safi::kBins);
   dsp->freq_median = alloc_floats(safi::kBins);
   dsp->band_gain = alloc_floats(safi::kBins);
+  dsp->mod_mask = alloc_floats(safi::kBins);
 
   if (dsp->in_hop == nullptr || dsp->raw_hop == nullptr ||
       dsp->raw_hist == nullptr || dsp->out_queue == nullptr ||
@@ -450,7 +521,8 @@ safi_dsp_t* safi_dsp_create(int32_t sample_rate, int32_t channels) {
       dsp->mag_mid == nullptr || dsp->frame_hist == nullptr ||
       dsp->mask_smooth == nullptr || dsp->noise_est == nullptr ||
       dsp->prev_mag == nullptr || dsp->time_median == nullptr ||
-      dsp->freq_median == nullptr || dsp->band_gain == nullptr) {
+      dsp->freq_median == nullptr || dsp->band_gain == nullptr ||
+      dsp->mod_mask == nullptr) {
     release(dsp);
     return nullptr;
   }
@@ -498,6 +570,20 @@ void safi_dsp_set_strength(safi_dsp_t* dsp, float strength) {
     return;
   }
   dsp->strength = safi::clampf(strength, 0.0f, 1.0f);
+}
+
+void safi_dsp_set_profile(safi_dsp_t* dsp, int32_t profile) {
+  if (dsp == nullptr) {
+    return;
+  }
+  apply_profile(dsp, profile);
+}
+
+void safi_dsp_set_ducking(safi_dsp_t* dsp, float depth) {
+  if (dsp == nullptr) {
+    return;
+  }
+  dsp->duck_depth = safi::clampf(depth, 0.1f, 1.0f);
 }
 
 int32_t safi_dsp_process(safi_dsp_t* dsp, const float* in, float* out,

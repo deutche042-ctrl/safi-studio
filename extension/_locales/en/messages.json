@@ -1,30 +1,137 @@
 {
-  "extName": { "message": "Safi Studio" },
-  "extDescription": { "message": "Local speech/music separation for Chrome and Edge. No network, no telemetry." },
-  "title": { "message": "Safi Studio" },
-  "tagline": { "message": "Speech/music separation — fully local" },
-  "statusIdle": { "message": "Ready" },
-  "statusStarting": { "message": "Starting…" },
-  "statusActive": { "message": "Running" },
-  "statusDegraded": { "message": "Safe mode — original audio" },
-  "statusStopping": { "message": "Stopping…" },
-  "statusError": { "message": "Error" },
-  "start": { "message": "Start" },
-  "stop": { "message": "Stop" },
-  "strength": { "message": "Separation strength" },
-  "diagnostics": { "message": "Copy diagnostics" },
-  "detail": { "message": "No network, no telemetry. Any failure restores the original audio." },
-  "copied": { "message": "Diagnostics copied to the clipboard." },
-  "passthroughNote": { "message": "The engine is ready but the processing path is not active." },
-  "errDrm": { "message": "Protected audio (DRM) — capture is not allowed." },
-  "errNoAudio": { "message": "This tab has no audio." },
-  "errCapture": { "message": "Failed to capture the tab audio." },
-  "errEngine": { "message": "The engine did not load — original audio restored." },
-  "errOffscreen": { "message": "Failed to start the offscreen document." },
-  "errTabClosed": { "message": "The tab was closed." },
-  "errTimeout": { "message": "The command timed out." },
-  "errBusy": { "message": "A session is already running." },
-  "errSchema": { "message": "Invalid message." },
-  "errMemory": { "message": "Memory limit exceeded — original audio restored." },
-  "errUnknown": { "message": "Unknown failure." }
+  "extName": {
+    "message": "Safi Studio"
+  },
+  "extDescription": {
+    "message": "Local speech/music separation for Chrome and Edge. No network, no telemetry."
+  },
+  "title": {
+    "message": "Safi Studio"
+  },
+  "tagline": {
+    "message": "Speech/music separation — fully local"
+  },
+  "statusIdle": {
+    "message": "Ready"
+  },
+  "statusStarting": {
+    "message": "Starting…"
+  },
+  "statusActive": {
+    "message": "Running"
+  },
+  "statusDegraded": {
+    "message": "Safe mode — original audio"
+  },
+  "statusStopping": {
+    "message": "Stopping…"
+  },
+  "statusError": {
+    "message": "Error"
+  },
+  "start": {
+    "message": "Start"
+  },
+  "stop": {
+    "message": "Stop"
+  },
+  "strength": {
+    "message": "Separation strength"
+  },
+  "diagnostics": {
+    "message": "Copy diagnostics"
+  },
+  "detail": {
+    "message": "No network, no telemetry. Any failure restores the original audio."
+  },
+  "copied": {
+    "message": "Diagnostics copied to the clipboard."
+  },
+  "passthroughNote": {
+    "message": "The engine is ready but the processing path is not active."
+  },
+  "errDrm": {
+    "message": "Protected audio (DRM) — capture is not allowed."
+  },
+  "errNoAudio": {
+    "message": "This tab has no audio."
+  },
+  "errCapture": {
+    "message": "Failed to capture the tab audio."
+  },
+  "errEngine": {
+    "message": "The engine did not load — original audio restored."
+  },
+  "errOffscreen": {
+    "message": "Failed to start the offscreen document."
+  },
+  "errTabClosed": {
+    "message": "The tab was closed."
+  },
+  "errTimeout": {
+    "message": "The command timed out."
+  },
+  "errBusy": {
+    "message": "A session is already running."
+  },
+  "errSchema": {
+    "message": "Invalid message."
+  },
+  "errMemory": {
+    "message": "Memory limit exceeded — original audio restored."
+  },
+  "errUnknown": {
+    "message": "Unknown failure."
+  },
+  "settings": {
+    "message": "Settings"
+  },
+  "settingsClose": {
+    "message": "Close"
+  },
+  "tabLoading": {
+    "message": "Detecting tab…"
+  },
+  "visualizerIdle": {
+    "message": "Ready"
+  },
+  "visualizerActive": {
+    "message": "Separating…"
+  },
+  "powerOn": {
+    "message": "Start"
+  },
+  "powerOff": {
+    "message": "Stop"
+  },
+  "modeBalanced": {
+    "message": "Balanced"
+  },
+  "modeStrong": {
+    "message": "Strong music"
+  },
+  "modeNatural": {
+    "message": "Natural voice"
+  },
+  "animation": {
+    "message": "Separation animation"
+  },
+  "ducking": {
+    "message": "Duck music in silence"
+  },
+  "duckOff": {
+    "message": "Off"
+  },
+  "duckSoft": {
+    "message": "Soft"
+  },
+  "duckStrong": {
+    "message": "Strong"
+  },
+  "loadingTitle": {
+    "message": "Preparing audio…"
+  },
+  "loadingSub": {
+    "message": "Starting in a moment."
+  }
 }
