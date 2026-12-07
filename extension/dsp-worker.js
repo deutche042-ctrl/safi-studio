@@ -67,7 +67,7 @@ async function start(data) {
   module._safi_dsp_set_mode(dsp, 1);
   lastStrength = typeof data.strength === 'number' ? data.strength : 1.0;
   lastProfile = Number.isInteger(data.profile) ? data.profile : 0;
-  lastDucking = typeof data.ducking === 'number' ? data.ducking : 0.55;
+  lastDucking = typeof data.ducking === 'number' ? data.ducking : 1.0;
   module._safi_dsp_set_strength(dsp, lastStrength);
   module._safi_dsp_set_profile(dsp, lastProfile);
   module._safi_dsp_set_ducking(dsp, lastDucking);

@@ -83,7 +83,7 @@ struct safi_dsp {
   float mod_weight = 0.35f;
   float gate_floor = 0.22f;
   float side_scale = 1.0f;
-  float duck_depth = 0.55f;
+  float duck_depth = 1.0f;
   float makeup = 1.0f;
 
   float smooth_up = 0.0f;
@@ -265,7 +265,7 @@ void process_hop(safi_dsp* dsp) {
       variance = 0.0f;
     }
     const float cv = std::sqrt(variance) / (mean + 1e-9f);
-    dsp->mod_mask[k] = safi::clampf((cv - 0.10f) / 0.30f, 0.0f, 1.0f);
+    dsp->mod_mask[k] = safi::clampf((cv - 0.05f) / 0.20f, 0.0f, 1.0f);
 
     int low = k - safi::kMedianSpan / 2;
     if (low < 0) {
@@ -364,7 +364,7 @@ void process_hop(safi_dsp* dsp) {
   const float presence = modulation_energy / (mid_energy + safi::kEps);
   const float mid_rms = std::sqrt(mid_energy / static_cast<float>(safi::kFftSize));
   const bool voice_present =
-      (presence > 0.2f || voice_ratio > 0.22f) && mid_rms > 0.001f;
+      (presence > 0.1f || voice_ratio > 0.22f) && mid_rms > 0.001f;
   if (voice_present) {
     dsp->silence_hops = 0;
   } else if (dsp->silence_hops < 1000000) {
@@ -387,7 +387,7 @@ void process_hop(safi_dsp* dsp) {
     speech_out_energy += voice * voice;
   }
   float target_makeup = 1.0f;
-  if (presence > 0.2f && speech_out_energy > 1e-9f) {
+  if (presence > 0.1f && speech_out_energy > 1e-9f) {
     target_makeup = safi::clampf(
         std::sqrt(mid_energy / speech_out_energy), 1.0f, 2.2f);
   }

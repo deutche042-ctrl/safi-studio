@@ -64,7 +64,7 @@ const ERROR_LABELS = {
 const settings = {
   strength: 1,
   profile: 0,
-  ducking: 0.55,
+  ducking: 1.0,
   animation: true,
 };
 
@@ -321,12 +321,12 @@ async function loadSettings() {
   const stored = await chrome.storage.local.get({
     strength: 1,
     profile: 0,
-    ducking: 0.55,
+    ducking: 1.0,
     animation: true,
   });
   settings.strength = Number.isFinite(stored.strength) ? stored.strength : 1;
   settings.profile = [0, 1, 2].includes(Number(stored.profile)) ? Number(stored.profile) : 0;
-  settings.ducking = Number.isFinite(stored.ducking) ? Number(stored.ducking) : 0.55;
+  settings.ducking = Number.isFinite(stored.ducking) ? Number(stored.ducking) : 1.0;
   settings.animation = stored.animation !== false;
   applySettingsToUi();
   await pushSettings();

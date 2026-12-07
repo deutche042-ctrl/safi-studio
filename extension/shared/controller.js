@@ -40,7 +40,7 @@ export function createController({ effects, config = {} }) {
   let watchdogBusy = false;
   let strength = 1.0;
   let profile = 0;
-  let ducking = 0.55;
+  let ducking = 1.0;
 
   function snapshot() {
     return { state, session, tabId, seq, strength, profile, ducking };
@@ -62,7 +62,7 @@ export function createController({ effects, config = {} }) {
   function normalizeDucking(value) {
     const number = Number(value);
     if (!Number.isFinite(number)) {
-      return 0.55;
+      return 1.0;
     }
     return number < 0.1 ? 0.1 : number > 1 ? 1 : number;
   }

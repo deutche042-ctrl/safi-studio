@@ -43,7 +43,7 @@ export async function createPipeline({
   sampleRate,
   strength = 1.0,
   profile = 0,
-  ducking = 0.55,
+  ducking = 1.0,
   workerUrl = 'dsp-worker.js',
   workletUrl = 'worklets/ring-buffer-worklet.js',
   onFault = () => {},
@@ -183,7 +183,7 @@ export async function createPipeline({
       return next;
     },
     setDucking(value) {
-      const next = Number.isFinite(value) ? value : 0.55;
+      const next = Number.isFinite(value) ? value : 1.0;
       writeFloat(2, next);
       return next;
     },

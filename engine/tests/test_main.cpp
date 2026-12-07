@@ -31,7 +31,7 @@ constexpr float kTwoPi = 6.28318530717958647692f;
 std::vector<float> run_engine(const std::vector<float>& input, int sample_rate,
                               int channels, float strength, int block,
                               int32_t profile = SAFI_PROFILE_BALANCED,
-                              float ducking = 0.55f) {
+                              float ducking = 1.0f) {
   std::vector<float> output(input.size(), 0.0f);
   safi_dsp_t* dsp = safi_dsp_create(sample_rate, channels);
   if (dsp == nullptr) {
