@@ -17,6 +17,14 @@ const duckingSeg = $('duckingSeg');
 const languageSeg = $('languageSeg');
 const toast = $('toast');
 const profileButtons = Array.from(document.querySelectorAll('[data-profile]'));
+const abBtn = $('abBtn');
+const abLabel = $('abLabel');
+const removedValue = $('removedValue');
+const removedFill = $('removedFill');
+const removedBar = $('removedBar');
+const modeDesc = $('modeDesc');
+
+const MODE_DESC_KEYS = ['modeBalancedDesc', 'modeStrongDesc', 'modeNaturalDesc'];
 
 let MESSAGES = {};
 
@@ -111,6 +119,8 @@ let currentState = 'idle';
 let vizFrame = 0;
 let loadingTimer = null;
 let progressTimer = null;
+let abBypass = false;
+let meterTimer = null;
 
 function isRunning(state) {
   return state === 'active' || state === 'degraded';
@@ -276,6 +286,18 @@ function render(state, errorText) {
     finishLoading();
   }
 
+  if (running) {
+    if (!meterTimer) {
+      meterTimer = setInterval(() => {
+        void pollMeter();
+      }, 1000);
+      void pollMeter();
+    }
+  } else {
+    stopMeterPolling();
+    resetMeter();
+  }
+
   animateVisualizer(running || state === 'starting');
   showError(errorText ? ERROR_LABELS[errorText] ?? message('errUnknown', 'فشل غير معروف.') : '');
 }
@@ -340,10 +362,47 @@ powerButton.addEventListener('click', () => {
 async function pushSettings() {
   await send({
     type: 'set',
-    strength: settings.strength,
+    strength: abBypass ? 0 : settings.strength,
     profile: settings.profile,
     ducking: settings.ducking,
   });
+}
+
+function updateMeter(percent) {
+  const value = Math.max(0, Math.min(100, Math.round(percent)));
+  removedValue.textContent = value + '%';
+  removedFill.style.width = value + '%';
+  removedBar.setAttribute('aria-valuenow', String(value));
+}
+
+function resetMeter() {
+  updateMeter(0);
+}
+
+function stopMeterPolling() {
+  if (meterTimer) {
+    clearInterval(meterTimer);
+    meterTimer = null;
+  }
+}
+
+async function pollMeter() {
+  const response = await send({ type: 'diagnostics' });
+  const meters = response?.diagnostics?.offscreen?.meters;
+  if (!meters) {
+    return;
+  }
+  const inRms = Number(meters.inRms) || 0;
+  const midRms = Number(meters.midRms) || 0;
+  const removed = inRms > 1e-6 ? 1 - midRms / inRms : 0;
+  updateMeter(removed * 100);
+}
+
+function applyAbState() {
+  abBtn.setAttribute('aria-pressed', abBypass ? 'true' : 'false');
+  abLabel.textContent = abBypass
+    ? message('abOriginal', 'الأصلي')
+    : message('abCompare', 'مقارنة A/B');
 }
 
 async function persistSettings() {
@@ -378,6 +437,11 @@ function applySettingsToUi() {
   if (!settings.animation) {
     loadingOverlay.hidden = true;
   }
+
+  const descKey = MODE_DESC_KEYS[settings.profile] ?? MODE_DESC_KEYS[0];
+  modeDesc.setAttribute('data-i18n', descKey);
+  modeDesc.textContent = message(descKey, modeDesc.textContent);
+  applyAbState();
 }
 
 async function loadSettings() {
@@ -413,6 +477,14 @@ for (const button of profileButtons) {
     void pushSettings();
   });
 }
+
+abBtn.addEventListener('click', () => {
+  abBypass = !abBypass;
+  applyAbState();
+  if (isRunning(currentState) || currentState === 'degraded' || currentState === 'starting') {
+    void pushSettings();
+  }
+});
 
 languageSeg.addEventListener('click', async (event) => {
   const button = event.target.closest('button[data-lang]');

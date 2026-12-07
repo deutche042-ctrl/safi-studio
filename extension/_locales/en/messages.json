@@ -154,5 +154,12 @@
   },
   "languageGroup": {
     "message": "Language"
-  }
+  },
+  "abCompare": { "message": "A/B compare" },
+  "abOriginal": { "message": "Original" },
+  "abHint": { "message": "Hear the original and processed instantly" },
+  "removedLabel": { "message": "Music removed" },
+  "modeBalancedDesc": { "message": "Balances music removal with natural speech." },
+  "modeStrongDesc": { "message": "Stronger music removal — best for loud tracks." },
+  "modeNaturalDesc": { "message": "More natural speech — lighter music removal." }
 }

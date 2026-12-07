@@ -226,6 +226,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       sampleRate: audioContext?.sampleRate ?? null,
       stats: pipeline ? pipeline.stats() : null,
       heartbeat: pipeline ? pipeline.heartbeat() : null,
+      meters: pipeline ? pipeline.meters() : null,
+      debug: pipeline ? pipeline.debug() : null,
       memory: memoryStats,
     });
     return false;

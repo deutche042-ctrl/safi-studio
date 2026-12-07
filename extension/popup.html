@@ -55,12 +55,32 @@
             كلام طبيعي
           </button>
         </div>
+        <p class="mode-desc" id="modeDesc" data-i18n="modeBalancedDesc">
+          توازن بين حذف الموسيقى وطبيعية الكلام.
+        </p>
+
+        <div class="meter-row">
+          <span class="meter-label" data-i18n="removedLabel">الموسيقى المُزالة</span>
+          <span class="meter-value" id="removedValue">0%</span>
+        </div>
+        <div class="meter-track" id="removedBar" role="progressbar"
+          data-i18n-aria-label="removedLabel" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <span class="meter-fill" id="removedFill"></span>
+        </div>
 
         <div class="strength-row">
           <label for="strength" data-i18n="strength">قوة الفصل</label>
           <span class="strength-value" id="strengthValue">100%</span>
         </div>
         <input id="strength" class="strength-range" type="range" min="0" max="100" step="5" value="100" />
+
+        <div class="ab-row">
+          <button class="ab-btn" id="abBtn" type="button" aria-pressed="false">
+            <span class="ab-dot" aria-hidden="true"></span>
+            <span id="abLabel" data-i18n="abCompare">مقارنة A/B</span>
+          </button>
+          <span class="ab-hint" data-i18n="abHint">اسمع الأصلي والمعالج فورًا</span>
+        </div>
 
         <button class="power-btn" id="powerBtn" type="button" aria-pressed="false">
           <span class="power-orb" aria-hidden="true"></span>

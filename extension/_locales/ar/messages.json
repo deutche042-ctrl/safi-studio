@@ -154,5 +154,12 @@
   },
   "languageGroup": {
     "message": "اللغة"
-  }
+  },
+  "abCompare": { "message": "مقارنة A/B" },
+  "abOriginal": { "message": "الأصلي" },
+  "abHint": { "message": "اسمع الأصلي والمعالج فورًا" },
+  "removedLabel": { "message": "الموسيقى المُزالة" },
+  "modeBalancedDesc": { "message": "توازن بين حذف الموسيقى وطبيعية الكلام." },
+  "modeStrongDesc": { "message": "حذف موسيقى أقوى — أفضل للتسجيلات المزعجة." },
+  "modeNaturalDesc": { "message": "كلام طبيعي أكثر — موسيقى أخف." }
 }
