@@ -15,6 +15,9 @@ constexpr int kBins = kFftSize / 2 + 1;
 constexpr int kLatencyFrames = kFftSize;
 constexpr int kFrameHistory = 31;
 constexpr int kMedianSpan = 31;
+/* Long-window background estimate (repeating/sustained music bed). */
+constexpr int kBgLen = 56;    /* stored frames */
+constexpr int kBgDecim = 4;   /* push one frame every N hops (~1.2 s window) */
 constexpr float kPi = 3.14159265358979323846f;
 constexpr float kEps = 1e-12f;
 constexpr float kSynthesisScale = 1.0f / (2.0f * static_cast<float>(kFftSize));
@@ -75,6 +78,99 @@ inline float median_values(const float* values, int count) noexcept {
     }
   }
   return tmp[target];
+}
+
+/*
+ * Exact median of up to kBgLen values (background/music bed estimate).
+ * Same quickselect scheme as median_values but without the 31-value cap.
+ */
+inline float median_n(const float* values, int count) noexcept {
+  if (count <= 0) {
+    return 0.0f;
+  }
+  const int n = count > kBgLen ? kBgLen : count;
+  const int target = n / 2;
+  float tmp[kBgLen];
+  for (int i = 0; i < n; ++i) {
+    tmp[i] = values[i];
+  }
+  int low = 0;
+  int high = n - 1;
+  while (low < high) {
+    const float pivot = tmp[(low + high) / 2];
+    int i = low;
+    int j = high;
+    while (i <= j) {
+      while (tmp[i] < pivot) {
+        ++i;
+      }
+      while (tmp[j] > pivot) {
+        --j;
+      }
+      if (i <= j) {
+        const float swap = tmp[i];
+        tmp[i] = tmp[j];
+        tmp[j] = swap;
+        ++i;
+        --j;
+      }
+    }
+    if (target <= j) {
+      high = j;
+    } else if (target >= i) {
+      low = i;
+    } else {
+      break;
+    }
+  }
+  return tmp[target];
+}
+
+/*
+ * How aggressively to remove music at a frequency (0..1) before profiling.
+ * Bass/kick gets the most; 2-8 kHz is held back to protect consonants.
+ */
+inline float music_weight(float hz, float scale) noexcept {
+  constexpr float kPoints[8] = {0.0f, 120.0f, 500.0f, 2000.0f,
+                                6000.0f, 9000.0f, 12000.0f, 24000.0f};
+  constexpr float kWeights[8] = {0.95f, 0.90f, 0.80f, 0.58f,
+                                 0.40f, 0.33f, 0.22f, 0.15f};
+  float w = kWeights[7];
+  if (hz <= kPoints[0]) {
+    w = kWeights[0];
+  } else {
+    for (int i = 1; i < 8; ++i) {
+      if (hz <= kPoints[i]) {
+        const float span = kPoints[i] - kPoints[i - 1];
+        const float t = span > 0.0f ? (hz - kPoints[i - 1]) / span : 0.0f;
+        w = kWeights[i - 1] + t * (kWeights[i] - kWeights[i - 1]);
+        break;
+      }
+    }
+  }
+  const float scaled = w * scale;
+  return scaled > 0.98f ? 0.98f : (scaled < 0.0f ? 0.0f : scaled);
+}
+
+/* Percussive-removal weight: drums dominate low/mid, less so up high. */
+inline float percussive_weight(float hz) noexcept {
+  constexpr float kPoints[7] = {0.0f, 300.0f, 800.0f, 2000.0f,
+                                4000.0f, 7000.0f, 24000.0f};
+  constexpr float kWeights[7] = {1.0f, 1.0f, 0.75f, 0.5f, 0.42f, 0.28f, 0.22f};
+  float w = kWeights[6];
+  if (hz <= kPoints[0]) {
+    w = kWeights[0];
+  } else {
+    for (int i = 1; i < 7; ++i) {
+      if (hz <= kPoints[i]) {
+        const float span = kPoints[i] - kPoints[i - 1];
+        const float t = span > 0.0f ? (hz - kPoints[i - 1]) / span : 0.0f;
+        w = kWeights[i - 1] + t * (kWeights[i] - kWeights[i - 1]);
+        break;
+      }
+    }
+  }
+  return w;
 }
 
 /* Center mask: pan gaussian * magnitude coherence^gamma * phase term^eta. */

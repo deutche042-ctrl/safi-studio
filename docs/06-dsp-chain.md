@@ -5,144 +5,109 @@
 فصل تقريبي عالي الجودة للموسيقى عن الكلام، بدون موديل، تحت 500MB.
 التقييم من 10 فقط. لا dB.
 
+> **WP2 (v0.3):** استُبدل الاعتماد على الماسك المركزي + Wiener gate بماسك
+> **خلفية موسيقية طويلة المدى** (median 1.2s) + سياسة باند + كشف percussion.
+> الأرقام قبل/بعد تُقاس في فحص \`quality\` (docs/13-evaluation.md).
+
 ## السلسلة
 
-```
+\`\`\`
 input L/R
 → DC blocker + HPF 90Hz
 → STFT 1024/256 (sqrt-Hann, 75% overlap)
-→ per-bin spatial analysis (pan, coherence, phase)
-→ center mask C (smoothed)
-→ HPSS (median time/freq)
-→ modulation mask (magnitude CV over ~165ms)
-→ sparse quantized NMF (optional Full)
-→ Wiener/MMSE gate (profile floor)
-→ harmonic comb (pitch-guided)
-→ transient/consonant override
-→ voice loudness matching (mid path, cap 3x)
-→ reconstruct: C·M·makeup ± g_s(f)·S
+→ per-bin mag: mid (L+R)/2 , side (L-R)/2
+→ HPSS (median time 31 / freq 31)         → harmonic H , percussive = 1-H
+→ long-window magnitude median (~1.2s)    → music bed B_mid, B_side
+→ music mask:
+     stationary = min(mag,B) / max(mag,B)        (≈1 for sustained music)
+     percussion = (1-H) · percussive_weight(hz)  (drums low/mid)
+     musicmask  = max(stationary, percussion) · (1 - mod_weight·modulation)
+→ keep = clamp(1 - music_weight(hz,profile)·musicmask , floor, 1)
+→ transient/consonant override (2-8kHz attack → keep ≥ 0.7)
+→ attack/release smoothing (8ms / 120ms)
+→ voice loudness matching (mid only, cap 3x)
+→ reconstruct: mid·keep_mid·makeup ± side·keep_side·side_scale
 → iSTFT overlap-add
-→ limiter → optional safe ducking
-→ output
-```
+→ limiter → optional safe ducking → output
+\`\`\`
 
 ## 1. التحليل الستيريو
 
-لكل bin k وframe m:
+- mid = (L+R)/2 ، side = (L-R)/2 لكل bin.
 
-- `p = (|L|-|R|) / (|L|+|R|+eps)` — pan.
-- `c = 2|L||R| / (|L|²+|R|²+eps)` — magnitude coherence.
-- `rho = Re(L·conj(R)) / (|L||R|+eps)` — phase coherence.
+## 2. ماسك الخلفية الموسيقية (WP2)
 
-الماسك المركزي:
+- \`B[k]\` = **median طويل المدى** لمقدار الـbin على نافذة ~1.2s، يُحدَّث كل 4 hops.
+  الموسيقى المستمرة/المتكررة بتقعد عند مستواها؛ الكلام متقطع لكل bin فـmedian بتاعه
+  واطي → الفرق ده هو الفاصل.
+- \`stationary = min(mag,B)/max(mag,B)\` ∈ [0,1]: ≈1 لما الـbin مستقر (موسيقى)، ≈0 للكلام.
+- **percussion = (1 - H)·percussive_weight(hz)**: يكشف الكيك/سنير/هاي-هات (اللي الـmedian
+  مش بيمسكها لأنها transients) وبتركّز في الترددات الواطية.
+- \`musicmask = max(stationary, percussion)\`، مضروب في حماية مبنية على modulation
+  (الكلام المتقطع عنده CV عالي → يقلل الـmusicmask).
 
-`C = exp(-(p/σp)²) · c^γ · ((1+max(0,rho))/2)^η`
+## 3. سياسة الباند music_weight(hz)
 
-القيم: σp=0.30، γ=1.5، η=0.75.
-
-التنعيم: 3–5 bins، attack 8ms، release 80ms.
-
-## 2. gain الجانب
-
-`g_s(f)` خطي:
-
-| النطاق | g_s |
+| النطاق | w |
 |---|---|
-| <120Hz | 0.55 |
-| 150Hz–5kHz | 0.12 |
-| 6–8kHz | 0.40 |
-| >10kHz | 0.80 |
+| <120Hz | 0.95 |
+| 120–500Hz | 0.80–0.90 |
+| 500–2kHz | 0.58 |
+| 2–6kHz | 0.40 (حماية الحروف) |
+| 6–9kHz | 0.33 |
+| >12kHz | 0.15 (احتفاظ بالهواء) |
 
-الإخراج: `C·M + g_s·S` و`C·M - g_s·S`.
+- \`keep = clamp(1 - w·music_scale·musicmask, floor, 1)\`.
+- **floor** = أرضية الحفاظ (الملفات: balanced 0.10 / strong 0.06 / natural 0.18).
 
-## 3. HPSS
+## 4. HPSS
 
-- `H = median_time(V, 31)`.
-- `P = median_freq(V, 31)`.
-- `Mh = H² / (H² + (1.5P)² + eps)`.
-- `Mp = 1 - Mh`.
-- كتم percussion فقط في 120Hz–6kHz.
-- transient override: أثناء الهجوم، ارفع gain إلى 0.7 على الأقل في 2–8kHz.
+- \`H = median_time(V,31)\`، \`P = median_freq(V,31)\`، \`Mh = H²/(H²+(1.5P)²)\`.
+- يُستخدم للكشف عن percussion فقط (لا يُطبّق كـgate على الكلام مباشرة).
 
-## 4. Sparse NMF مكمّم
+## 5. Transient / الحروف
 
-- قواميس 4-bit/8-bit.
-- `V ≈ W H`، `W` ثابت، `H` warm-started.
-- 3 iterations/frame.
-- KL divergence.
-- mask: `Vs²/(Vs²+Vm²+eps)`.
-- اختياري في T1، أساسي في T3 software.
+- spectral flux > 0.35 → transient_hold ~30ms.
+- أثناء الهجوم في 2–8kHz: keep لا يقل عن 0.7 (حماية الحروف).
 
-## 5. Harmonic comb
+## 6. Level matching
 
-- pitch tracking YIN كل 20ms.
-- إذا voiced: احتفظ بالبins حول `k·f0` ±4%.
-- فقط <3.5kHz.
-- لا تلمس الحروف 4–8kHz.
+- على مسار الـmid فقط: الهدف إرجاع مستوى الكلام لمستوى الدخل، بسقف 3.0، بثابت 300ms.
+- يتفعّل فقط لما \`presence > 0.1\` (كلام موجود).
 
-## 6. Wiener/MMSE
+## 7. Ducking
 
-- `N` من minima statistics على 1.5s.
-- `G = max(floor, xi/(1+xi))`.
-- floor خطي 0.12.
-- تنعيم: attack 8ms، release 120ms.
-
-## 7. Transient
-
-- spectral flux.
-- إذا attack: قلل الكتم في 2–8kHz لمدة 20–50ms.
-- لا تقطع نهايات الكلمات.
-
-## 8. Ducking
-
-- VAD سلبي 1.0s → عمق قابل للضبط (افتراضي متوقف).
-- ملاحظة: كاشف «الصوت» مبني على تعديل الاتساع (modulation)، لذلك الموسيقى
-  المركزية الإيقاعية قد تُعامَل كصوت ويبقى الـducking متحفظًا (لا يخفض).
-- attack 30ms، release 150ms.
-- strict: 0.
-- hybrid: 0.5.
+- VAD سلبي 1.0s → العمق القابل للضبط (افتراضي متوقف = 1.0).
+- attack 30ms، release 150ms. مبني على تعديل الاتساع (modulation).
 
 ## 8. Limiter
 
-- سقف 0.89 خطي.
-- soft clip.
-- makeup على مسار الـmid فقط بسقف 3.0 خطي (+9.5dB تقريبًا) لتعويض الكتم.
+- سقف 0.89 خطي + soft clip. wet_gain = duck·1.25.
+
+## البروفايلات
+
+| Profile | mod_weight | floor | side_scale | music_scale |
+|---|---|---|---|---|
+| balanced (0) | 0.35 | 0.10 | 1.00 | 1.00 |
+| strong music (1) | 0.15 | 0.06 | 0.70 | 1.15 |
+| natural (2) | 0.75 | 0.18 | 1.50 | 0.75 |
 
 ## المعاملات
 
 | المعامل | القيمة |
 |---|---|
-| N_FFT | 1024 |
-| HOP | 256 |
-| Window | sqrt-Hann |
-| σp | 0.30 |
-| γ | 1.5 |
-| η | 0.75 |
-| HPSS Kt | 31 |
-| HPSS Kf | 31 |
-| HPSS power | 2 |
-| HPSS margin | 1.5 |
-| NMF rank | 48/64 |
-| NMF iters | 3 |
-| Wiener floor | 0.22 (balanced) / 0.15 (strong) / 0.30 (natural) |
-| Minima window | تقريبي: تتبّع ضوضاء سريع الهبوط/بطيء الصعود |
-| Duck depth | 1.0 = متوقف (افتراضي)؛ 0.1–1.0 قابل للضبط من الإعدادات |
-| Limiter ceiling | 0.89 |
-| Makeup cap | 3.0 (mid فقط) |
-| Modulation CV | (cv − 0.05) / 0.20 |
-
-## الجودة المتوقعة
-
-- جانبي: 7.0–8.0/10.
-- مركزي: 4.5–7.5/10 (يعتمد على الطبقة).
-- طبيعية: 8.0/10.
-- وضوح: 8.0–8.8/10.
-- أرتيفاكت: 7.5–8.3/10.
+| N_FFT / HOP | 1024 / 256 |
+| نافذة الخلفية | 56 frame × 4 hops (~1.2s) |
+| HPSS | 31 frame × 31 bin، margin 1.5 |
+| modulation CV | (cv − 0.05) / 0.20 |
+| limiter ceiling | 0.89 |
+| makeup cap | 3.0 (mid فقط) |
+| duck depth | 1.0 = متوقف (افتراضي) |
 
 ## حدود صادقة
 
-- مركز/مونو لا يُفصل بالكامل.
-- NMF قد يضيف warble.
-- HPSS قد يطمس الحروف لو النافذة طويلة.
-- REPET يفشل على الموسيقى غير المتكررة.
+- الموسيقى **المركزية المستمرة/المتكررة** (باد/باس/لوب) والـpercussion بتتحذف بقوة.
+- الموسيقى **اللحنية غير المتكررة والغناء** صعب فصلها بدون موديل (الـmedian بيمسكها
+  جزئيًا فقط) — ده حد معروف في T1.
+- الكلام المستمر (vowels طويلة/غناء) قد يُخفَّض بسبب طبيعته شبه المستقرة.
 - أي ادعاء >8.5/10 بدون موديل مرفوض.
