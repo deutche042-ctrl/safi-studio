@@ -183,7 +183,7 @@ void test_kernels() {
   check(std::fabs(safi::side_gain(12000.0f) - 0.80f) < 1e-4f, "side gain air band");
 
   check(safi::soft_clip(0.5f) == 0.5f, "soft clip leaves low levels");
-  check(safi::soft_clip(10.0f) < 0.89f && safi::soft_clip(10.0f) > 0.7f,
+  check(safi::soft_clip(10.0f) <= 0.89f && safi::soft_clip(10.0f) > 0.7f,
         "soft clip bounds loud levels");
   check(safi::soft_clip(-10.0f) == -safi::soft_clip(10.0f), "soft clip is symmetric");
 

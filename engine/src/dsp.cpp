@@ -124,8 +124,7 @@ void reset_state(safi_dsp* dsp) {
   std::memset(dsp->prev_mag, 0, static_cast<size_t>(safi::kBins) * sizeof(float));
   dsp->in_fill = 0;
   dsp->out_head = 0;
-  /* One zero frame makes the emitted hop land exactly kFftSize frames late. */
-  dsp->out_len = 1;
+  dsp->out_len = 0;
   dsp->frame_pos = safi::kFrameHistory - 1;
   dsp->frame_count = 0;
   dsp->transient_hold = 0;
@@ -356,12 +355,8 @@ int32_t process_qdsp(safi_dsp* dsp, const float* in, float* out,
       }
       dsp->in_hop[dsp->in_fill * channels + c] = sample;
     }
-    ++dsp->in_fill;
-    if (dsp->in_fill == safi::kHopSize) {
-      process_hop(dsp);
-      dsp->in_fill = 0;
-    }
 
+    /* Emit before the block is appended so the hop lands exactly kFftSize late. */
     if (dsp->out_len > 0) {
       const int slot = dsp->out_head;
       for (int c = 0; c < channels; ++c) {
@@ -373,6 +368,12 @@ int32_t process_qdsp(safi_dsp* dsp, const float* in, float* out,
       for (int c = 0; c < channels; ++c) {
         out[i * channels + c] = 0.0f;
       }
+    }
+
+    ++dsp->in_fill;
+    if (dsp->in_fill == safi::kHopSize) {
+      process_hop(dsp);
+      dsp->in_fill = 0;
     }
   }
   return frames;
