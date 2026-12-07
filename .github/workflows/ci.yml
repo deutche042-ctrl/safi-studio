@@ -197,6 +197,13 @@ jobs:
         working-directory: e2e
         run: xvfb-run -a node a11y.mjs
 
+      - name: Upload popup screenshot
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: popup-screenshot
+          path: e2e/popup.png
+          if-no-files-found: error
+
   soak:
     name: soak
     if: github.event_name == 'workflow_dispatch' && inputs.soak_minutes != '' && inputs.soak_minutes != '0'

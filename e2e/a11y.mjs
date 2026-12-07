@@ -23,6 +23,7 @@ try {
 
   await page.goto(`chrome-extension://${extensionId}/popup.html`);
   await page.waitForSelector('#powerBtn');
+  await page.screenshot({ path: 'popup.png' });
 
   await page.evaluate(
     () =>
