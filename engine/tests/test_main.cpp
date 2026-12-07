@@ -1,5 +1,8 @@
 #include "safi_dsp.h"
 
+#include "kernels.h"
+#include "stft.h"
+
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -22,6 +25,52 @@ void check(bool ok, const char* label) {
   }
 }
 
+constexpr float kTwoPi = 6.28318530717958647692f;
+
+std::vector<float> run_engine(const std::vector<float>& input, int sample_rate,
+                              int channels, float strength, int block) {
+  std::vector<float> output(input.size(), 0.0f);
+  safi_dsp_t* dsp = safi_dsp_create(sample_rate, channels);
+  if (dsp == nullptr) {
+    return output;
+  }
+  safi_dsp_set_mode(dsp, SAFI_MODE_QDSP);
+  safi_dsp_set_strength(dsp, strength);
+  const int total_frames = static_cast<int>(input.size() / channels);
+  for (int offset = 0; offset < total_frames; offset += block) {
+    const int frames =
+        (offset + block <= total_frames) ? block : total_frames - offset;
+    safi_dsp_process(dsp, input.data() + static_cast<size_t>(offset) * channels,
+                     output.data() + static_cast<size_t>(offset) * channels,
+                     frames);
+  }
+  safi_dsp_destroy(dsp);
+  return output;
+}
+
+float channel_rms(const std::vector<float>& data, int channels, int channel,
+                  size_t start_frame, size_t end_frame) {
+  double sum = 0.0;
+  size_t count = 0;
+  for (size_t i = start_frame; i < end_frame; ++i) {
+    const double value = data[i * static_cast<size_t>(channels) + channel];
+    sum += value * value;
+    ++count;
+  }
+  return count == 0
+             ? 0.0f
+             : static_cast<float>(std::sqrt(sum / static_cast<double>(count)));
+}
+
+bool all_finite(const std::vector<float>& data) {
+  for (float value : data) {
+    if (!std::isfinite(value)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 void test_create_and_destroy() {
   check(safi_dsp_create(0, 2) == nullptr, "create rejects 0 Hz");
   check(safi_dsp_create(7999, 1) == nullptr, "create rejects < 8 kHz");
@@ -29,20 +78,20 @@ void test_create_and_destroy() {
   check(safi_dsp_create(48000, 0) == nullptr, "create rejects 0 channels");
   check(safi_dsp_create(48000, 3) == nullptr, "create rejects 3 channels");
 
-  safi_dsp_t* mono = safi_dsp_create(48000, 1);
-  check(mono != nullptr, "create mono 48 kHz");
-  safi_dsp_destroy(mono);
-  safi_dsp_destroy(nullptr);
-  check(true, "destroy is NULL-safe");
-
-  check(safi_dsp_hop_size() == SAFI_HOP_SIZE, "hop size is 256");
-  check(safi_dsp_fft_selftest() == SAFI_OK, "KISS FFT round-trip");
-}
-
-void test_passthrough_stereo() {
   safi_dsp_t* dsp = safi_dsp_create(48000, 2);
   check(dsp != nullptr, "create stereo 48 kHz");
+  check(safi_dsp_hop_size() == SAFI_HOP_SIZE, "hop size is 256");
+  check(safi_dsp_latency_frames(dsp) == SAFI_FFT_SIZE, "latency is 1024 frames");
+  check(safi_dsp_fft_selftest() == SAFI_OK, "KISS FFT round-trip");
+  safi_dsp_destroy(dsp);
+  safi_dsp_destroy(nullptr);
+  check(true, "destroy is NULL-safe");
+}
+
+void test_passthrough() {
+  safi_dsp_t* dsp = safi_dsp_create(48000, 2);
   if (dsp == nullptr) {
+    check(false, "create for passthrough test");
     return;
   }
 
@@ -55,50 +104,15 @@ void test_passthrough_stereo() {
   }
 
   check(safi_dsp_process(dsp, in.data(), out.data(), kFrames) == kFrames,
-        "process returns frame count");
+        "passthrough returns frame count");
   check(std::memcmp(in.data(), out.data(), in.size() * sizeof(float)) == 0,
         "passthrough is bit-exact");
 
   std::vector<float> same(in);
   check(safi_dsp_process(dsp, same.data(), same.data(), kFrames) == kFrames,
-        "in-place processing accepted");
+        "in-place passthrough accepted");
   check(std::memcmp(in.data(), same.data(), in.size() * sizeof(float)) == 0,
         "in-place passthrough is bit-exact");
-
-  check(safi_dsp_latency_frames(dsp) == 0, "latency is 0 before STFT");
-  safi_dsp_destroy(dsp);
-}
-
-void test_modes_and_strength() {
-  safi_dsp_t* dsp = safi_dsp_create(44100, 2);
-  check(dsp != nullptr, "create stereo 44.1 kHz");
-  if (dsp == nullptr) {
-    return;
-  }
-
-  constexpr int kFrames = 256;
-  std::vector<float> in(kFrames * 2, 0.125f);
-  std::vector<float> out(kFrames * 2, 0.0f);
-
-  safi_dsp_set_mode(dsp, SAFI_MODE_QDSP);
-  safi_dsp_set_strength(dsp, 1.0f);
-  check(safi_dsp_process(dsp, in.data(), out.data(), kFrames) == kFrames,
-        "QDSP mode processes in P1 shell");
-  check(std::memcmp(in.data(), out.data(), in.size() * sizeof(float)) == 0,
-        "QDSP mode falls back to passthrough in P1");
-
-  safi_dsp_set_mode(dsp, 999);
-  safi_dsp_set_strength(dsp, -5.0f);
-  check(safi_dsp_process(dsp, in.data(), out.data(), kFrames) == kFrames,
-        "unknown mode falls back to passthrough");
-  safi_dsp_set_strength(dsp, 9.0f);
-  check(safi_dsp_process(dsp, in.data(), out.data(), kFrames) == kFrames,
-        "out-of-range strength is clamped");
-
-  safi_dsp_reset(dsp);
-  safi_dsp_reset(nullptr);
-  check(safi_dsp_process(dsp, in.data(), out.data(), kFrames) == kFrames,
-        "process works after reset");
   safi_dsp_destroy(dsp);
 }
 
@@ -110,8 +124,7 @@ void test_invalid_arguments() {
   }
 
   float sample = 0.0f;
-  check(safi_dsp_process(nullptr, &sample, &sample, 1) ==
-            SAFI_E_INVALID,
+  check(safi_dsp_process(nullptr, &sample, &sample, 1) == SAFI_E_INVALID,
         "process rejects NULL engine");
   check(safi_dsp_process(dsp, nullptr, &sample, 1) == SAFI_E_INVALID,
         "process rejects NULL input");
@@ -125,64 +138,268 @@ void test_invalid_arguments() {
         "process accepts zero frames");
   check(safi_dsp_latency_frames(nullptr) == SAFI_E_INVALID,
         "latency rejects NULL engine");
-
   safi_dsp_destroy(dsp);
 }
 
 void test_non_finite_sanitized() {
+  const float nan = std::numeric_limits<float>::quiet_NaN();
+  const float inf = std::numeric_limits<float>::infinity();
+  float in[4] = {nan, inf, -inf, 1.0f};
+  float out[4] = {};
+
   safi_dsp_t* dsp = safi_dsp_create(48000, 1);
   if (dsp == nullptr) {
     check(false, "create for non-finite test");
     return;
   }
-
-  const float nan = std::numeric_limits<float>::quiet_NaN();
-  const float inf = std::numeric_limits<float>::infinity();
-  float in[4] = {nan, inf, -inf, 1.0f};
-  float out[4] = {};
-  check(safi_dsp_process(dsp, in, out, 4) == 4, "process non-finite input");
-  bool all_finite = true;
-  for (float value : out) {
-    all_finite = all_finite && std::isfinite(value);
-  }
-  check(all_finite, "non-finite samples become finite");
-  check(out[3] == 1.0f, "finite sample survives sanitizing");
+  check(safi_dsp_process(dsp, in, out, 4) == 4,
+        "passthrough handles non-finite input");
+  check(std::isfinite(out[0]) && std::isfinite(out[1]) && std::isfinite(out[2]) &&
+            out[3] == 1.0f,
+        "passthrough sanitizes non-finite samples");
   safi_dsp_destroy(dsp);
+
+  std::vector<float> block(4096, nan);
+  const std::vector<float> processed = run_engine(block, 48000, 1, 1.0f, 128);
+  check(all_finite(processed), "QDSP output stays finite on NaN input");
 }
 
-void test_random_blocks() {
-  safi_dsp_t* dsp = safi_dsp_create(48000, 2);
-  if (dsp == nullptr) {
-    check(false, "create for random block test");
+void test_kernels() {
+  const float values[5] = {-5.0f, 1.0f, 2.0f, 3.0f, 4.0f};
+  check(safi::median_values(values, 5) == 2.0f, "median of 5 values");
+  check(safi::median_values(values, 0) == 0.0f, "median of empty span");
+
+  check(safi::center_mask(0.0f, 1.0f, 1.0f) > 0.99f,
+        "center mask passes centered bins");
+  check(safi::center_mask(1.0f, 1.0f, 1.0f) < 0.01f,
+        "center mask rejects hard-panned bins");
+  check(safi::center_mask(0.0f, 0.0f, 0.0f) < 0.01f,
+        "center mask rejects incoherent bins");
+
+  check(std::fabs(safi::side_gain(100.0f) - 0.55f) < 1e-4f, "side gain low band");
+  check(std::fabs(safi::side_gain(1000.0f) - 0.12f) < 1e-4f, "side gain speech band");
+  check(std::fabs(safi::side_gain(7000.0f) - 0.40f) < 1e-4f,
+        "side gain presence band");
+  check(std::fabs(safi::side_gain(12000.0f) - 0.80f) < 1e-4f, "side gain air band");
+
+  check(safi::soft_clip(0.5f) == 0.5f, "soft clip leaves low levels");
+  check(safi::soft_clip(10.0f) < 0.89f && safi::soft_clip(10.0f) > 0.7f,
+        "soft clip bounds loud levels");
+  check(safi::soft_clip(-10.0f) == -safi::soft_clip(10.0f), "soft clip is symmetric");
+
+  check(safi::hpss_mask(1.0f, 0.0f) > 0.99f, "HPSS keeps harmonic content");
+  check(safi::hpss_mask(0.0f, 1.0f) < 0.01f, "HPSS rejects percussive content");
+
+  check(safi::wiener_gain(10.0f, 1.0f, 0.12f) > 0.98f, "Wiener opens above noise");
+  check(std::fabs(safi::wiener_gain(0.1f, 1.0f, 0.12f) - 0.12f) < 1e-4f,
+        "Wiener floor holds below noise");
+
+  float previous[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+  float current[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+  check(safi::spectral_flux(previous, current, 4, 4.0f) == 0.0f,
+        "spectral flux is zero when steady");
+}
+
+void test_stft_reconstruction() {
+  constexpr int kHop = safi::kHopSize;
+  constexpr int kHops = 32;
+  constexpr int kPreRoll = 3 * kHop;
+
+  safi::Stft stft;
+  if (!stft.init(2)) {
+    check(false, "Stft init");
     return;
   }
 
-  std::mt19937 rng(12345U);
-  std::uniform_real_distribution<float> dist(-1.0f, 1.0f);
+  std::vector<float> input(static_cast<size_t>(kPreRoll + kHops * kHop) * 2, 0.0f);
+  for (size_t i = 0; i < input.size() / 2; ++i) {
+    if (i >= static_cast<size_t>(kPreRoll)) {
+      const float t = static_cast<float>(i - kPreRoll) / 48000.0f;
+      const float value = 0.5f * std::sin(kTwoPi * 440.0f * t);
+      input[2 * i] = value;
+      input[2 * i + 1] = value;
+    }
+  }
 
-  constexpr int kFrames = 128;
-  std::vector<float> in(kFrames * 2);
-  std::vector<float> out(kFrames * 2);
-  bool ok = true;
-  for (int block = 0; block < 1000; ++block) {
-    for (float& sample : in) {
-      sample = dist(rng);
+  std::vector<float> output(static_cast<size_t>(kHops * kHop) * 2, 0.0f);
+  kiss_fft_cpx spectrum[safi::kBins];
+  for (int hop = 0; hop < kHops; ++hop) {
+    stft.push_hop(input.data() + static_cast<size_t>(hop * kHop) * 2);
+    for (int c = 0; c < 2; ++c) {
+      stft.analyze(c, spectrum);
+      stft.synthesize(c, spectrum);
     }
-    if (safi_dsp_process(dsp, in.data(), out.data(), kFrames) != kFrames) {
-      ok = false;
-      break;
-    }
-    for (float sample : out) {
-      if (!std::isfinite(sample)) {
-        ok = false;
-        break;
+    for (int i = 0; i < kHop; ++i) {
+      for (int c = 0; c < 2; ++c) {
+        output[static_cast<size_t>(hop * kHop + i) * 2 + c] = stft.hop_output(c)[i];
       }
     }
-    if (!ok) {
+  }
+
+  float max_error = 0.0f;
+  for (int hop = 4; hop < kHops; ++hop) {
+    for (int i = 0; i < kHop; ++i) {
+      for (int c = 0; c < 2; ++c) {
+        const size_t out_index = static_cast<size_t>(hop * kHop + i) * 2 + c;
+        const size_t in_index = static_cast<size_t>((hop - 3) * kHop + i) * 2 + c;
+        const float error = std::fabs(output[out_index] - input[in_index]);
+        if (error > max_error) {
+          max_error = error;
+        }
+      }
+    }
+  }
+  check(max_error < 1e-3f, "STFT/iSTFT overlap-add reconstructs input");
+}
+
+void test_latency() {
+  constexpr int kSampleRate = 48000;
+  constexpr int kFrames = kSampleRate * 2;
+  std::vector<float> input(static_cast<size_t>(kFrames) * 2, 0.0f);
+  for (int i = 256; i < 8192; ++i) {
+    const float value =
+        0.5f * std::sin(kTwoPi * 440.0f * static_cast<float>(i) /
+                        static_cast<float>(kSampleRate));
+    input[2 * i] = value;
+    input[2 * i + 1] = value;
+  }
+
+  const std::vector<float> output = run_engine(input, kSampleRate, 2, 1.0f, 128);
+  int onset = -1;
+  for (int i = 1200; i < kFrames; ++i) {
+    if (std::fabs(output[2 * i]) > 0.01f) {
+      onset = i;
       break;
     }
   }
-  check(ok, "1000 random blocks stay finite");
+  check(onset >= 1200 && onset <= 1450, "onset lands at 1024 frames of latency");
+}
+
+void test_separation() {
+  constexpr int kSampleRate = 48000;
+  constexpr int kFrames = kSampleRate * 2;
+  std::vector<float> input(static_cast<size_t>(kFrames) * 2, 0.0f);
+  std::vector<float> center_input(static_cast<size_t>(kFrames), 0.0f);
+  std::vector<float> side_input(static_cast<size_t>(kFrames), 0.0f);
+
+  for (int i = 0; i < kFrames; ++i) {
+    const float t = static_cast<float>(i) / static_cast<float>(kSampleRate);
+    const float envelope = 0.5f + 0.5f * std::sin(kTwoPi * 3.0f * t);
+    const float center =
+        0.35f * envelope * (std::sin(kTwoPi * 440.0f * t) +
+                            0.5f * std::sin(kTwoPi * 880.0f * t));
+    const float side = 0.35f * std::sin(kTwoPi * 300.0f * t);
+    center_input[i] = center;
+    side_input[i] = side;
+    input[2 * i] = center + side;
+    input[2 * i + 1] = center - side;
+  }
+
+  const std::vector<float> output = run_engine(input, kSampleRate, 2, 1.0f, 128);
+  const size_t start = static_cast<size_t>(kSampleRate);
+  const size_t end = static_cast<size_t>(kFrames);
+
+  double mid_in = 0.0;
+  double mid_out = 0.0;
+  double side_in = 0.0;
+  double side_out = 0.0;
+  size_t count = 0;
+  for (size_t i = start; i < end; ++i) {
+    const double left = output[2 * i];
+    const double right = output[2 * i + 1];
+    const double mid = 0.5 * (left + right);
+    const double side = 0.5 * (left - right);
+    mid_in += center_input[i] * center_input[i];
+    side_in += side_input[i] * side_input[i];
+    mid_out += mid * mid;
+    side_out += side * side;
+    ++count;
+  }
+  const float mid_in_rms = static_cast<float>(std::sqrt(mid_in / count));
+  const float mid_out_rms = static_cast<float>(std::sqrt(mid_out / count));
+  const float side_in_rms = static_cast<float>(std::sqrt(side_in / count));
+  const float side_out_rms = static_cast<float>(std::sqrt(side_out / count));
+
+  std::printf("     separation: mid %.4f -> %.4f, side %.4f -> %.4f\n",
+              mid_in_rms, mid_out_rms, side_in_rms, side_out_rms);
+  check(side_out_rms < 0.35f * side_in_rms, "side music is attenuated");
+  check(mid_out_rms > 0.30f * mid_in_rms, "center speech is preserved");
+  check(all_finite(output), "separation output is finite");
+}
+
+void test_mono_and_strength() {
+  constexpr int kSampleRate = 48000;
+  constexpr int kFrames = kSampleRate;
+  std::vector<float> input(static_cast<size_t>(kFrames));
+  for (int i = 0; i < kFrames; ++i) {
+    input[i] = 0.4f * std::sin(kTwoPi * 1000.0f * static_cast<float>(i) /
+                               static_cast<float>(kSampleRate));
+  }
+
+  const std::vector<float> mono = run_engine(input, kSampleRate, 1, 1.0f, 128);
+  check(all_finite(mono), "mono Q-DSP output is finite");
+  const float mono_rms =
+      channel_rms(mono, 1, 0, 4096, static_cast<size_t>(kFrames));
+  check(mono_rms > 0.01f, "mono Q-DSP keeps signal");
+
+  const std::vector<float> dry = run_engine(input, kSampleRate, 1, 0.0f, 128);
+  float max_error = 0.0f;
+  for (int i = safi::kLatencyFrames + 2048; i < kFrames; ++i) {
+    const float error = std::fabs(dry[i] - input[i - safi::kLatencyFrames]);
+    if (error > max_error) {
+      max_error = error;
+    }
+  }
+  check(max_error < 5e-3f, "strength 0 follows the latency-aligned dry path");
+}
+
+void test_determinism() {
+  std::mt19937 rng(777U);
+  std::uniform_real_distribution<float> dist(-0.5f, 0.5f);
+  std::vector<float> input(static_cast<size_t>(8192) * 2);
+  for (float& value : input) {
+    value = dist(rng);
+  }
+  const std::vector<float> first = run_engine(input, 48000, 2, 1.0f, 128);
+  const std::vector<float> second = run_engine(input, 48000, 2, 1.0f, 128);
+  check(std::memcmp(first.data(), second.data(),
+                    first.size() * sizeof(float)) == 0,
+        "QDSP is deterministic");
+  check(all_finite(first), "random QDSP output is finite");
+}
+
+void test_reset_and_modes() {
+  safi_dsp_t* dsp = safi_dsp_create(48000, 2);
+  if (dsp == nullptr) {
+    check(false, "create for reset test");
+    return;
+  }
+  std::vector<float> input(2048 * 2, 0.1f);
+  std::vector<float> output(2048 * 2, 0.0f);
+
+  safi_dsp_set_mode(dsp, SAFI_MODE_QDSP);
+  safi_dsp_set_strength(dsp, 1.0f);
+  check(safi_dsp_process(dsp, input.data(), output.data(), 2048) == 2048,
+        "QDSP processes a block");
+  check(all_finite(output), "QDSP block is finite");
+
+  safi_dsp_reset(dsp);
+  safi_dsp_reset(nullptr);
+  check(safi_dsp_process(dsp, input.data(), output.data(), 2048) == 2048,
+        "QDSP processes after reset");
+
+  safi_dsp_set_mode(dsp, 999);
+  std::vector<float> passthrough(2048 * 2, 0.0f);
+  check(safi_dsp_process(dsp, input.data(), passthrough.data(), 2048) == 2048,
+        "unknown mode falls back to passthrough");
+  check(std::memcmp(input.data(), passthrough.data(),
+                    input.size() * sizeof(float)) == 0,
+        "unknown mode is bit-exact passthrough");
+
+  safi_dsp_set_strength(dsp, 5.0f);
+  safi_dsp_set_strength(dsp, -1.0f);
+  check(safi_dsp_process(dsp, input.data(), passthrough.data(), 2048) == 2048,
+        "strength clamping keeps processing");
   safi_dsp_destroy(dsp);
 }
 
@@ -190,11 +407,16 @@ void test_random_blocks() {
 
 int main() {
   test_create_and_destroy();
-  test_passthrough_stereo();
-  test_modes_and_strength();
+  test_passthrough();
   test_invalid_arguments();
   test_non_finite_sanitized();
-  test_random_blocks();
+  test_kernels();
+  test_stft_reconstruction();
+  test_latency();
+  test_separation();
+  test_mono_and_strength();
+  test_determinism();
+  test_reset_and_modes();
 
   std::printf("\n%d checks, %d failures\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;

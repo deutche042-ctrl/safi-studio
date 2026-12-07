@@ -59,7 +59,11 @@ void safi_dsp_set_strength(safi_dsp_t* dsp, float strength);
 int32_t safi_dsp_process(safi_dsp_t* dsp, const float* in, float* out,
                          int32_t frames);
 
-/* Engine algorithmic latency in frames (0 until STFT lands in P2). */
+/*
+ * Engine algorithmic latency in frames: SAFI_FFT_SIZE (1024) for the QDSP
+ * path. Passthrough is immediate, but hosts should treat 1024 as the engine
+ * latency so mode changes do not shift the timeline.
+ */
 int32_t safi_dsp_latency_frames(const safi_dsp_t* dsp);
 
 int32_t safi_dsp_hop_size(void);
