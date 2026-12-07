@@ -33,6 +33,9 @@ async function runLocale(locale, screenshot) {
       await page.reload();
       await page.waitForSelector('#powerBtn');
     }
+    await page.waitForFunction(() => window.__safiReady === true, null, {
+      timeout: 15000,
+    });
     await page.screenshot({ path: screenshot });
 
     await page.evaluate(
@@ -64,8 +67,14 @@ async function runLocale(locale, screenshot) {
     const blocking = report.violations.filter(
       (violation) => violation.impact === 'serious' || violation.impact === 'critical',
     );
-    console.log(JSON.stringify({ locale, report, blocking, errors }, null, 2));
-    if (blocking.length > 0 || errors.length > 0) {
+    const expected = locale.startsWith('ar')
+      ? { lang: 'ar', dir: 'rtl' }
+      : { lang: 'en', dir: 'ltr' };
+    const localeOk = report.lang === expected.lang && report.dir === expected.dir;
+    console.log(
+      JSON.stringify({ locale, expected, report, blocking, localeOk, errors }, null, 2),
+    );
+    if (blocking.length > 0 || errors.length > 0 || !localeOk) {
       failures.push(locale);
     }
   } catch (error) {

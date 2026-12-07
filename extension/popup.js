@@ -500,6 +500,7 @@ async function init() {
   await loadSettings();
   await refresh();
   drawBars(false, 0);
+  window.__safiReady = true;
 }
 
 void init();
