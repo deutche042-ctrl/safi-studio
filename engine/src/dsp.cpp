@@ -366,7 +366,9 @@ void process_hop(safi_dsp* dsp) {
         static_cast<float>(k) * sample_rate / static_cast<float>(safi::kFftSize);
     const float harm = safi::hpss_mask(dsp->time_median[k], dsp->freq_median[k]);
     const float percussion = (1.0f - harm) * safi::percussive_weight(hz);
-    const float protect = 1.0f - dsp->mod_weight * dsp->mod_mask[k];
+    /* Modulation only slightly discounts the music decision: a strong guard
+       here would let rhythmic music through and lower SIR in mixed cases. */
+    const float protect = 1.0f - 0.15f * dsp->mod_mask[k];
     const float w = safi::music_weight(hz, dsp->music_scale);
 
     /* Mid: music mask = how stationary or percussive the bin is. */
