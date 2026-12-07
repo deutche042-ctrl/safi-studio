@@ -29,6 +29,7 @@ let paramI32 = null;
 let lastStrength = -1;
 let lastProfile = -1;
 let lastDucking = -1;
+let lastMusicPreserve = -1;
 
 const paramBits = new Float32Array(1);
 const paramInts = new Int32Array(paramBits.buffer);
@@ -76,6 +77,11 @@ async function start(data) {
   module._safi_dsp_set_strength(dsp, lastStrength);
   module._safi_dsp_set_profile(dsp, lastProfile);
   module._safi_dsp_set_ducking(dsp, lastDucking);
+  lastMusicPreserve =
+      typeof data.musicPreserve === 'number' ? data.musicPreserve : 0.0;
+  if (typeof module._safi_dsp_set_music_preserve === 'function') {
+    module._safi_dsp_set_music_preserve(dsp, lastMusicPreserve);
+  }
 
   inPtr = module._malloc(BLOCK * channels * 4);
   outPtr = module._malloc(BLOCK * channels * 4);
@@ -150,12 +156,21 @@ function loop() {
         moduleRef._safi_dsp_set_ducking(dsp, ducking);
         lastDucking = ducking;
       }
+      const musicPreserve = readFloat(3);
+      if (musicPreserve !== lastMusicPreserve &&
+          typeof moduleRef._safi_dsp_set_music_preserve === 'function') {
+        moduleRef._safi_dsp_set_music_preserve(dsp, musicPreserve);
+        lastMusicPreserve = musicPreserve;
+      }
 
-      publishFloat(3, moduleRef._safi_dsp_debug_presence(dsp));
-      publishFloat(4, moduleRef._safi_dsp_debug_makeup(dsp));
-      publishFloat(5, moduleRef._safi_dsp_debug_mask(dsp));
-      publishFloat(6, moduleRef._safi_dsp_debug_duck(dsp));
-      publishFloat(7, moduleRef._safi_dsp_debug_out_rms(dsp));
+      publishFloat(4, moduleRef._safi_dsp_debug_presence(dsp));
+      publishFloat(5, moduleRef._safi_dsp_debug_makeup(dsp));
+      publishFloat(6, moduleRef._safi_dsp_debug_mask(dsp));
+      publishFloat(7, moduleRef._safi_dsp_debug_duck(dsp));
+      publishFloat(8, moduleRef._safi_dsp_debug_out_rms(dsp));
+      if (typeof moduleRef._safi_dsp_debug_music === 'function') {
+        publishFloat(9, moduleRef._safi_dsp_debug_music(dsp));
+      }
     } else {
       Atomics.wait(ctrl, 0, 0, 3);
     }

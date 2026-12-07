@@ -81,15 +81,17 @@ inline float median_values(const float* values, int count) noexcept {
 }
 
 /*
- * Exact median of up to kBgLen values (background/music bed estimate).
+ * Percentile of up to kBgLen values (background/music bed estimate).
  * Same quickselect scheme as median_values but without the 31-value cap.
  */
-inline float median_n(const float* values, int count) noexcept {
+inline float percentile_n(const float* values, int count,
+                          float percentile) noexcept {
   if (count <= 0) {
     return 0.0f;
   }
   const int n = count > kBgLen ? kBgLen : count;
-  const int target = n / 2;
+  const float p = clampf(percentile, 0.0f, 1.0f);
+  const int target = static_cast<int>(p * static_cast<float>(n - 1) + 0.5f);
   float tmp[kBgLen];
   for (int i = 0; i < n; ++i) {
     tmp[i] = values[i];
@@ -124,6 +126,11 @@ inline float median_n(const float* values, int count) noexcept {
     }
   }
   return tmp[target];
+}
+
+/* Exact median of up to kBgLen values. */
+inline float median_n(const float* values, int count) noexcept {
+  return percentile_n(values, count, 0.5f);
 }
 
 /*
@@ -252,6 +259,22 @@ inline float hpss_mask(float harmonic, float percussive) noexcept {
   const float p = 1.5f * percussive;
   const float p2 = p * p;
   return h2 / (h2 + p2 + kEps);
+}
+
+/*
+ * Music-likelihood score in [0, 1] from frame features the Q-DSP chain
+ * already computes. All ratios are energy fractions.
+ *  - bed_ratio: how much of the frame matches the long-window music bed
+ *  - low_ratio: bass energy (music carries more low end than speech)
+ *  - side_ratio: stereo width (music is usually wider than a voice)
+ *  - harmonic_ratio: tonal/harmonic energy
+ *  - presence: modulation-based speech evidence (lowers music likelihood)
+ */
+inline float music_probability(float presence, float bed_ratio, float low_ratio,
+                               float side_ratio, float harmonic_ratio) noexcept {
+  const float x = -0.6f + 2.2f * bed_ratio + 1.3f * low_ratio +
+                  0.9f * side_ratio + 0.7f * harmonic_ratio - 1.8f * presence;
+  return 1.0f / (1.0f + std::exp(-x));
 }
 
 /* Positive spectral flux, normalized by the current frame energy. */

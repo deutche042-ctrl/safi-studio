@@ -25,8 +25,16 @@ export function allocateSharedMemory(channels) {
     outSab: new SharedArrayBuffer(CAPACITY * channels * 4),
     idxSab: new SharedArrayBuffer(12 * 4),
     ctrlSab: new SharedArrayBuffer(4),
-    paramSab: new SharedArrayBuffer(32),
+    paramSab: new SharedArrayBuffer(48),
   };
+}
+
+export function clampPreserve(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) {
+    return 0.0;
+  }
+  return number < 0 ? 0 : number > 1 ? 1 : number;
 }
 
 export function clamp01(value) {
@@ -45,6 +53,7 @@ export async function createPipeline({
   strength = 1.0,
   profile = 0,
   ducking = 1.0,
+  musicPreserve = 0.0,
   workerUrl = 'dsp-worker.js',
   workletUrl = 'worklets/ring-buffer-worklet.js',
   onFault = () => {},
@@ -76,6 +85,7 @@ export async function createPipeline({
   writeStrength(strength);
   Atomics.store(paramI32, 1, profile === 1 || profile === 2 ? profile : 0);
   writeFloat(2, ducking);
+  writeFloat(3, clampPreserve(musicPreserve));
 
   const worker = new Worker(workerUrl, { type: 'module' });
   const ready = new Promise((resolve, reject) => {
@@ -106,6 +116,7 @@ export async function createPipeline({
     strength: clamp01(strength),
     profile,
     ducking,
+    musicPreserve: clampPreserve(musicPreserve),
   });
 
   try {
@@ -188,11 +199,12 @@ export async function createPipeline({
     },
     debug() {
       return {
-        presence: readFloat(3),
-        makeup: readFloat(4),
-        mask: readFloat(5),
-        duck: readFloat(6),
-        outRms: readFloat(7),
+        presence: readFloat(4),
+        makeup: readFloat(5),
+        mask: readFloat(6),
+        duck: readFloat(7),
+        outRms: readFloat(8),
+        music: readFloat(9),
       };
     },
     setStrength(value) {
@@ -207,6 +219,11 @@ export async function createPipeline({
     setDucking(value) {
       const next = Number.isFinite(value) ? value : 1.0;
       writeFloat(2, next);
+      return next;
+    },
+    setMusicPreserve(value) {
+      const next = clampPreserve(value);
+      writeFloat(3, next);
       return next;
     },
   };

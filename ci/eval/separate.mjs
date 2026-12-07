@@ -1,6 +1,7 @@
 /* Run the shipped WASM engine over the generated corpus, writing wet.wav per case.
  * Usage: node ci/eval/separate.mjs <safi_dsp.mjs> [outDir]
- * Env: SAFI_PROFILE (0..2), SAFI_STRENGTH (0..1), SAFI_DUCKING (0.1..1). */
+ * Env: SAFI_PROFILE (0..2), SAFI_STRENGTH (0..1), SAFI_DUCKING (0.1..1),
+ *      SAFI_MUSIC_PRESERVE (0..1; 0 keeps the legacy suppression path). */
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -17,6 +18,9 @@ const heap = () => mod.HEAPF32 ?? new Float32Array(mod.wasmMemory.buffer);
 const profile = Number.isFinite(Number(process.env.SAFI_PROFILE)) ? Number(process.env.SAFI_PROFILE) : 0;
 const strength = Number.isFinite(Number(process.env.SAFI_STRENGTH)) ? Number(process.env.SAFI_STRENGTH) : 1;
 const ducking = Number.isFinite(Number(process.env.SAFI_DUCKING)) ? Number(process.env.SAFI_DUCKING) : 1;
+const musicPreserve = Number.isFinite(Number(process.env.SAFI_MUSIC_PRESERVE))
+  ? Math.max(0, Math.min(1, Number(process.env.SAFI_MUSIC_PRESERVE)))
+  : 0;
 
 if (mod._safi_dsp_fft_selftest() !== 0) {
   throw new Error('engine fft selftest failed');
@@ -40,6 +44,9 @@ for (const id of cases) {
   mod._safi_dsp_set_strength(dsp, strength);
   mod._safi_dsp_set_profile(dsp, profile);
   mod._safi_dsp_set_ducking(dsp, ducking);
+  if (typeof mod._safi_dsp_set_music_preserve === 'function') {
+    mod._safi_dsp_set_music_preserve(dsp, musicPreserve);
+  }
 
   const inPtr = mod._malloc(BLOCK * channels * 4);
   const outPtr = mod._malloc(BLOCK * channels * 4);
