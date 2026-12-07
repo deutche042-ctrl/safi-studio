@@ -1,0 +1,134 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  EM_VERSION: "5.0.1"
+
+jobs:
+  native:
+    name: native
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build g++ clang-tidy
+
+      - name: Configure (Debug, ASan/UBSan)
+        run: >
+          cmake -S engine -B build-native -G Ninja
+          -DCMAKE_BUILD_TYPE=Debug
+          -DSAFI_SANITIZE=ON
+          -DSAFI_WERROR=ON
+
+      - name: Build
+        run: cmake --build build-native --parallel
+
+      - name: Unit tests
+        run: ctest --test-dir build-native --output-on-failure
+
+      - name: clang-tidy (analyzer)
+        run: >
+          clang-tidy -p build-native
+          -checks='-*,clang-analyzer-*'
+          -header-filter='engine/(include|src)/.*'
+          engine/src/dsp.cpp engine/src/fft_selftest.cpp
+
+  wasm:
+    name: wasm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Setup Emscripten
+        uses: emscripten-core/setup-emsdk@667eb33f24e84e7f362c16d8d7fff0629a73e15e
+        with:
+          version: ${{ env.EM_VERSION }}
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "20"
+
+      - name: Verify toolchain
+        run: |
+          emcc --version
+          node --version
+
+      - name: Configure
+        run: >
+          emcmake cmake -S engine -B build-wasm -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DSAFI_WERROR=ON
+
+      - name: Build WASM
+        run: cmake --build build-wasm --parallel
+
+      - name: Smoke test (unoptimized)
+        run: node engine/tests/wasm_smoke.mjs build-wasm/safi_dsp.mjs
+
+      - name: wasm-opt -O3
+        run: |
+          WASM_OPT="${EMSDK:-$HOME/emsdk}/upstream/bin/wasm-opt"
+          if [ ! -x "$WASM_OPT" ]; then WASM_OPT="$(command -v wasm-opt)"; fi
+          "$WASM_OPT" --enable-simd -O3 build-wasm/safi_dsp.wasm -o build-wasm/safi_dsp.opt.wasm
+          mv build-wasm/safi_dsp.opt.wasm build-wasm/safi_dsp.wasm
+
+      - name: Smoke test (optimized)
+        run: node engine/tests/wasm_smoke.mjs build-wasm/safi_dsp.mjs
+
+      - name: Upload WASM artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: safi-dsp-wasm
+          path: |
+            build-wasm/safi_dsp.mjs
+            build-wasm/safi_dsp.wasm
+          if-no-files-found: error
+
+  license:
+    name: license
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: License and model policy gate
+        run: python3 ci/check_licenses.py
+
+      - name: Generate SBOM
+        run: |
+          mkdir -p dist
+          python3 ci/sbom.py > dist/sbom.json
+
+      - name: Upload SBOM
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sbom
+          path: dist/sbom.json
+          if-no-files-found: error
