@@ -14,13 +14,15 @@ input L/R
 → per-bin spatial analysis (pan, coherence, phase)
 → center mask C (smoothed)
 → HPSS (median time/freq)
+→ modulation mask (magnitude CV over ~165ms)
 → sparse quantized NMF (optional Full)
-→ Wiener/MMSE gate
+→ Wiener/MMSE gate (profile floor)
 → harmonic comb (pitch-guided)
 → transient/consonant override
-→ reconstruct: C·M ± g_s(f)·S
+→ voice loudness matching (mid path, cap 3x)
+→ reconstruct: C·M·makeup ± g_s(f)·S
 → iSTFT overlap-add
-→ limiter → safe ducking
+→ limiter → optional safe ducking
 → output
 ```
 
@@ -93,7 +95,7 @@ input L/R
 
 ## 8. Ducking
 
-- VAD سلبي 400ms → gain 0.18.
+- VAD سلبي 1.0s → عمق قابل للضبط (افتراضي متوقف).
 - attack 30ms، release 150ms.
 - strict: 0.
 - hybrid: 0.5.
@@ -102,7 +104,7 @@ input L/R
 
 - سقف 0.89 خطي.
 - soft clip.
-- makeup ≤ +3 (خطي 1.4).
+- makeup على مسار الـmid فقط بسقف 3.0 خطي (+9.5dB تقريبًا) لتعويض الكتم.
 
 ## المعاملات
 
@@ -120,10 +122,12 @@ input L/R
 | HPSS margin | 1.5 |
 | NMF rank | 48/64 |
 | NMF iters | 3 |
-| Wiener floor | 0.12 |
-| Minima window | 1.5s |
-| Duck depth | 0.18 |
+| Wiener floor | 0.22 (balanced) / 0.15 (strong) / 0.30 (natural) |
+| Minima window | تقريبي: تتبّع ضوضاء سريع الهبوط/بطيء الصعود |
+| Duck depth | 1.0 = متوقف (افتراضي)؛ 0.1–1.0 قابل للضبط من الإعدادات |
 | Limiter ceiling | 0.89 |
+| Makeup cap | 3.0 (mid فقط) |
+| Modulation CV | (cv − 0.05) / 0.20 |
 
 ## الجودة المتوقعة
 

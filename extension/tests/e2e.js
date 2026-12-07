@@ -1,34 +1,11 @@
 /* Extension-page harness: center speech-like tone + hard-panned side tone run
- * through the real worklet -> SAB -> worker -> WASM pipeline. Asserts that the
- * side is attenuated and the center survives. */
+ * through the real worklet -> SAB -> worker -> WASM pipeline. Separation is
+ * measured by meters inside the worklet (audio-thread, time-aligned). */
 import { createPipeline } from '../shared/pipeline.js';
 
 window.__safiResult = undefined;
 
-function makeAnalyser(context) {
-  const analyser = context.createAnalyser();
-  /* 0.68s window: covers a full 3Hz envelope cycle so RMS comparisons are
-     not biased by measuring different phases of the modulation. */
-  analyser.fftSize = 32768;
-  analyser.smoothingTimeConstant = 0;
-  return analyser;
-}
-
-function readRms(analyser) {
-  const data = new Float32Array(analyser.fftSize);
-  analyser.getFloatTimeDomainData(data);
-  let sum = 0.0;
-  let peak = 0.0;
-  let finite = true;
-  for (const value of data) {
-    if (!Number.isFinite(value)) {
-      finite = false;
-    }
-    sum += value * value;
-    peak = Math.max(peak, Math.abs(value));
-  }
-  return { rms: Math.sqrt(sum / data.length), peak, finite, data };
-}
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 document.getElementById('start').addEventListener('click', async () => {
   let audioContext = null;
@@ -102,25 +79,22 @@ document.getElementById('start').addEventListener('click', async () => {
       },
     });
 
-    const splitter = audioContext.createChannelSplitter(2);
-    const left = makeAnalyser(audioContext);
-    const right = makeAnalyser(audioContext);
-    const centerIn = makeAnalyser(audioContext);
-    const nodeOut = makeAnalyser(audioContext);
-    pipeline.node.connect(splitter);
-    pipeline.node.connect(nodeOut);
-    splitter.connect(left, 0);
-    splitter.connect(right, 1);
-    centerEnvelope.connect(centerIn);
-
     if (soakMode) {
       /* Long-running mode: keep the graph alive and expose live metrics. */
       keepAlive = true;
       window.__safiSoak = {
         stats: () => pipeline.stats(),
-        rms: () => readRms(left).rms,
-        peak: () => readRms(left).peak,
-        finite: () => readRms(left).finite && readRms(right).finite,
+        rms: () => pipeline.meters()?.midRms ?? 0,
+        peak: () => pipeline.meters()?.peak ?? 0,
+        finite: () => {
+          const meters = pipeline.meters();
+          return Boolean(
+            meters &&
+              Number.isFinite(meters.midRms) &&
+              Number.isFinite(meters.sideRms) &&
+              Number.isFinite(meters.peak),
+          );
+        },
       };
       window.__safiSoakReady = true;
       return;
@@ -128,34 +102,34 @@ document.getElementById('start').addEventListener('click', async () => {
 
     const waitParam = Number(new URLSearchParams(window.location.search).get('wait') ?? '1500');
     const waitMs = Number.isFinite(waitParam) && waitParam > 0 ? waitParam : 1500;
-    await new Promise((resolve) => setTimeout(resolve, waitMs));
+    await sleep(waitMs);
 
-    const l = readRms(left);
-    const r = readRms(right);
-    let midSum = 0.0;
-    let sideSum = 0.0;
-    for (let i = 0; i < l.data.length; i += 1) {
-      const mid = 0.5 * (l.data[i] + r.data[i]);
-      const side = 0.5 * (l.data[i] - r.data[i]);
-      midSum += mid * mid;
-      sideSum += side * side;
+    let meters = null;
+    for (let attempt = 0; attempt < 20 && !meters; attempt += 1) {
+      meters = pipeline.meters();
+      if (!meters) {
+        await sleep(250);
+      }
     }
-    const midRms = Math.sqrt(midSum / l.data.length);
-    const sideRms = Math.sqrt(sideSum / l.data.length);
-    const centerInRms = readRms(centerIn).rms;
-    const nodeRms = readRms(nodeOut).rms;
+
+    const midRms = meters?.midRms ?? 0;
+    const sideRms = meters?.sideRms ?? 0;
+    const centerInRms = meters?.inRms ?? 0;
+    const peak = meters?.peak ?? 0;
+    const finite =
+      Boolean(meters) &&
+      [midRms, sideRms, centerInRms, peak].every((value) => Number.isFinite(value));
     const midRatio = centerInRms > 1e-6 ? midRms / centerInRms : 0;
 
     window.__safiResult = {
-      ok: l.finite && r.finite && midRms > 0.05 && sideRms < 0.05 && midRatio > 0.5,
+      ok: finite && midRms > 0.05 && sideRms < 0.05 && midRatio > 0.5,
       midRms,
       sideRms,
       centerInRms,
-      nodeRms,
       midRatio,
       debug: pipeline.debug(),
-      peak: Math.max(l.peak, r.peak),
-      finite: l.finite && r.finite,
+      peak,
+      finite,
       sampleRate: audioContext.sampleRate,
       crossOriginIsolated: globalThis.crossOriginIsolated === true,
       stats: pipeline.stats(),

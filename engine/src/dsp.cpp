@@ -179,6 +179,9 @@ void reset_state(safi_dsp* dsp) {
   dsp->dc_prev_in[1] = 0.0f;
   dsp->dc_prev_out[0] = 0.0f;
   dsp->dc_prev_out[1] = 0.0f;
+  dsp->debug_presence = 0.0f;
+  dsp->debug_mask = 0.0f;
+  dsp->debug_out_rms = 0.0f;
 }
 
 void process_hop(safi_dsp* dsp) {
@@ -592,7 +595,7 @@ void safi_dsp_set_mode(safi_dsp_t* dsp, int32_t mode) {
 }
 
 void safi_dsp_set_strength(safi_dsp_t* dsp, float strength) {
-  if (dsp == nullptr) {
+  if (dsp == nullptr || !std::isfinite(strength)) {
     return;
   }
   dsp->strength = safi::clampf(strength, 0.0f, 1.0f);
@@ -606,7 +609,7 @@ void safi_dsp_set_profile(safi_dsp_t* dsp, int32_t profile) {
 }
 
 void safi_dsp_set_ducking(safi_dsp_t* dsp, float depth) {
-  if (dsp == nullptr) {
+  if (dsp == nullptr || !std::isfinite(depth)) {
     return;
   }
   dsp->duck_depth = safi::clampf(depth, 0.1f, 1.0f);

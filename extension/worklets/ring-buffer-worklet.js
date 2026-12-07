@@ -23,6 +23,64 @@ class SafiRingProcessor extends AudioWorkletProcessor {
     this.last = new Float32Array(this.channels);
     this.underruns = 0;
     this.faulted = false;
+    this.midSum = 0;
+    this.sideSum = 0;
+    this.inSum = 0;
+    this.peak = 0;
+    this.meterCount = 0;
+  }
+
+  accumulateMeters(input, output, frames) {
+    const left = output[0];
+    const right = output.length > 1 ? output[1] : output[0];
+    let midSum = 0;
+    let sideSum = 0;
+    let peak = 0;
+    for (let i = 0; i < frames; ++i) {
+      const l = left[i];
+      const r = right[i];
+      const mid = 0.5 * (l + r);
+      const side = 0.5 * (l - r);
+      midSum += mid * mid;
+      sideSum += side * side;
+      const magnitude = Math.max(Math.abs(l), Math.abs(r));
+      if (magnitude > peak) {
+        peak = magnitude;
+      }
+    }
+    this.midSum += midSum;
+    this.sideSum += sideSum;
+    if (peak > this.peak) {
+      this.peak = peak;
+    }
+
+    const inLeft = input && input.length > 0 ? input[0] : null;
+    const inRight = input && input.length > 1 ? input[1] : inLeft;
+    if (inLeft) {
+      let inSum = 0;
+      for (let i = 0; i < frames; ++i) {
+        const mid = 0.5 * (inLeft[i] + inRight[i]);
+        inSum += mid * mid;
+      }
+      this.inSum += inSum;
+    }
+
+    this.meterCount += frames;
+    if (this.meterCount >= 48000) {
+      const count = this.meterCount;
+      this.port.postMessage({
+        type: 'meters',
+        midRms: Math.sqrt(this.midSum / count),
+        sideRms: Math.sqrt(this.sideSum / count),
+        inRms: Math.sqrt(this.inSum / count),
+        peak: this.peak,
+      });
+      this.midSum = 0;
+      this.sideSum = 0;
+      this.inSum = 0;
+      this.peak = 0;
+      this.meterCount = 0;
+    }
   }
 
   process(inputs, outputs) {
@@ -87,6 +145,7 @@ class SafiRingProcessor extends AudioWorkletProcessor {
       }
     }
 
+    this.accumulateMeters(input, output, frames);
     return true;
   }
 }

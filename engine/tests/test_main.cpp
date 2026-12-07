@@ -67,6 +67,29 @@ float channel_rms(const std::vector<float>& data, int channels, int channel,
              : static_cast<float>(std::sqrt(sum / static_cast<double>(count)));
 }
 
+/* Goertzel amplitude of a single bin over a window. */
+float tone_amplitude(const std::vector<float>& data, int channels, int channel,
+                     int sample_rate, float hz, size_t start, size_t end) {
+  const double w = 2.0 * 3.14159265358979323846 * hz / sample_rate;
+  const double coeff = 2.0 * std::cos(w);
+  double s1 = 0.0;
+  double s2 = 0.0;
+  size_t count = 0;
+  for (size_t i = start; i < end; ++i) {
+    const double x = data[i * static_cast<size_t>(channels) + channel];
+    const double s0 = x + coeff * s1 - s2;
+    s2 = s1;
+    s1 = s0;
+    ++count;
+  }
+  if (count == 0) {
+    return 0.0f;
+  }
+  const double power = s1 * s1 + s2 * s2 - coeff * s1 * s2;
+  return static_cast<float>(2.0 * std::sqrt(power > 0.0 ? power : 0.0) /
+                            static_cast<double>(count));
+}
+
 bool all_finite(const std::vector<float>& data) {
   for (float value : data) {
     if (!std::isfinite(value)) {
@@ -468,22 +491,33 @@ void test_am_tone_loudness() {
     input[2 * i + 1] = center - side;
   }
 
-  const std::vector<float> output =
+  const auto mid_rms = [&](const std::vector<float>& output) {
+    double sum = 0.0;
+    size_t count = 0;
+    for (size_t i = static_cast<size_t>(kSampleRate); i < static_cast<size_t>(kFrames); ++i) {
+      const double mid = 0.5 * (output[2 * i] + output[2 * i + 1]);
+      sum += mid * mid;
+      ++count;
+    }
+    return static_cast<float>(std::sqrt(sum / count));
+  };
+
+  const std::vector<float> ducked =
       run_engine(input, kSampleRate, 2, 1.0f, 128, SAFI_PROFILE_BALANCED, 0.55f);
+  const std::vector<float> open =
+      run_engine(input, kSampleRate, 2, 1.0f, 128, SAFI_PROFILE_BALANCED, 1.0f);
   double mid_in_sum = 0.0;
-  double mid_out_sum = 0.0;
-  size_t count = 0;
   for (size_t i = static_cast<size_t>(kSampleRate); i < static_cast<size_t>(kFrames); ++i) {
-    const double mid = 0.5 * (output[2 * i] + output[2 * i + 1]);
     mid_in_sum += static_cast<double>(center_input[i]) * center_input[i];
-    mid_out_sum += mid * mid;
-    ++count;
   }
-  const float mid_in = static_cast<float>(std::sqrt(mid_in_sum / count));
-  const float mid_out = static_cast<float>(std::sqrt(mid_out_sum / count));
-  std::printf("     am tone: mid %.4f -> %.4f (ratio %.2f)\n",
-              mid_in, mid_out, mid_in > 0.0f ? mid_out / mid_in : 0.0f);
-  check(mid_out > 0.5f * mid_in, "AM tone keeps its voice level under ducking");
+  const float mid_in = static_cast<float>(std::sqrt(mid_in_sum / kSampleRate));
+  const float ducked_rms = mid_rms(ducked);
+  const float open_rms = mid_rms(open);
+  std::printf("     am tone: mid %.4f -> ducked %.4f / open %.4f\n",
+              mid_in, ducked_rms, open_rms);
+  check(ducked_rms > 0.5f * mid_in, "AM tone keeps its voice level under ducking");
+  check(ducked_rms > 0.9f * open_rms && ducked_rms < 1.1f * open_rms,
+        "ducking stays off while a voice-like signal is present");
 }
 
 void test_stationary_music_suppressed() {
@@ -521,6 +555,7 @@ void test_stationary_music_suppressed() {
               input_rms, balanced_rms, strong_rms);
   check(balanced_rms < 0.8f * input_rms, "balanced attenuates stationary center music");
   check(strong_rms < 0.6f * input_rms, "strong profile suppresses stationary center music");
+  check(strong_rms < 0.8f * balanced_rms, "strong rejects more than balanced");
 }
 
 void test_ducking_switch() {
@@ -555,6 +590,63 @@ void test_ducking_switch() {
 
   std::printf("     ducking: off %.4f -> on %.4f\n", open_rms, ducked_rms);
   check(ducked_rms < open_rms * 0.9f, "ducking lowers music when no voice is present");
+}
+
+void test_band_separation() {
+  constexpr int kSampleRate = 48000;
+  constexpr int kFrames = kSampleRate * 2;
+  std::vector<float> input(static_cast<size_t>(kFrames) * 2, 0.0f);
+
+  for (int i = 0; i < kFrames; ++i) {
+    const float t = static_cast<float>(i) / static_cast<float>(kSampleRate);
+    const float envelope = 0.5f + 0.5f * std::sin(kTwoPi * 3.0f * t);
+    const float speech = 0.30f * envelope * std::sin(kTwoPi * 440.0f * t);
+    const float music = 0.25f * std::sin(kTwoPi * 880.0f * t);
+    const float side = 0.30f * std::sin(kTwoPi * 300.0f * t);
+    input[2 * i] = speech + music + side;
+    input[2 * i + 1] = speech + music - side;
+  }
+
+  const std::vector<float> output =
+      run_engine(input, kSampleRate, 2, 1.0f, 128, SAFI_PROFILE_BALANCED, 1.0f);
+  const size_t start = static_cast<size_t>(kSampleRate);
+  const size_t end = static_cast<size_t>(kFrames);
+
+  const float in440 = tone_amplitude(input, 2, 0, kSampleRate, 440.0f, start, end);
+  const float in880 = tone_amplitude(input, 2, 0, kSampleRate, 880.0f, start, end);
+  const float out440 = tone_amplitude(output, 2, 0, kSampleRate, 440.0f, start, end);
+  const float out880 = tone_amplitude(output, 2, 0, kSampleRate, 880.0f, start, end);
+
+  std::printf("     bands: speech 440 %.4f -> %.4f, music 880 %.4f -> %.4f\n",
+              in440, out440, in880, out880);
+
+  check(out440 > 0.5f * in440, "speech band survives the mask");
+  check(out880 < 0.6f * in880, "co-present center music band is attenuated");
+  if (in440 > 1e-6f && out440 > 1e-6f) {
+    check(out880 / out440 < 0.7f * (in880 / in440),
+          "speech-to-music contrast improves");
+  } else {
+    check(false, "speech-to-music contrast measurable");
+  }
+}
+
+void test_nonfinite_setters() {
+  safi_dsp_t* dsp = safi_dsp_create(48000, 2);
+  if (dsp == nullptr) {
+    check(false, "create for non-finite setter test");
+    return;
+  }
+  safi_dsp_set_mode(dsp, SAFI_MODE_QDSP);
+  safi_dsp_set_ducking(dsp, std::numeric_limits<float>::quiet_NaN());
+  safi_dsp_set_strength(dsp, std::numeric_limits<float>::infinity());
+  safi_dsp_set_profile(dsp, 99);
+
+  std::vector<float> input(4096 * 2, 0.3f);
+  std::vector<float> output(4096 * 2, 0.0f);
+  check(safi_dsp_process(dsp, input.data(), output.data(), 4096) == 4096,
+        "non-finite setters keep processing");
+  check(all_finite(output), "non-finite setters do not poison the output");
+  safi_dsp_destroy(dsp);
 }
 
 void test_determinism() {
@@ -622,6 +714,8 @@ int main() {
   test_am_tone_loudness();
   test_stationary_music_suppressed();
   test_ducking_switch();
+  test_band_separation();
+  test_nonfinite_setters();
   test_mono_and_strength();
   test_determinism();
   test_reset_and_modes();

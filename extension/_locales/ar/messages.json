@@ -133,5 +133,26 @@
   },
   "loadingSub": {
     "message": "ثواني وتبدأ المعالجة."
+  },
+  "language": {
+    "message": "اللغة"
+  },
+  "langAr": {
+    "message": "عربي"
+  },
+  "langEn": {
+    "message": "English"
+  },
+  "langAuto": {
+    "message": "تلقائي"
+  },
+  "profileGroup": {
+    "message": "وضع الفصل"
+  },
+  "duckingGroup": {
+    "message": "خفض الموسيقى"
+  },
+  "languageGroup": {
+    "message": "اللغة"
   }
 }

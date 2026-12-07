@@ -137,9 +137,13 @@ export async function createPipeline({
       capacity: CAPACITY,
     },
   });
+  let lastMeters = null;
   node.port.onmessage = (event) => {
-    if (event.data?.type === 'fault') {
-      onFault(event.data.code);
+    const data = event.data ?? {};
+    if (data.type === 'meters') {
+      lastMeters = data;
+    } else if (data.type === 'fault') {
+      onFault(data.code);
     }
   };
 
@@ -178,6 +182,9 @@ export async function createPipeline({
     },
     heartbeat() {
       return Atomics.load(idx, IDX.HEARTBEAT);
+    },
+    meters() {
+      return lastMeters;
     },
     debug() {
       return {

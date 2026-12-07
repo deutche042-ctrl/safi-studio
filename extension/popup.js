@@ -14,58 +14,97 @@ const progressBar = $('progressBar');
 const settingsOverlay = $('settingsOverlay');
 const animationToggle = $('animationToggle');
 const duckingSeg = $('duckingSeg');
+const languageSeg = $('languageSeg');
 const toast = $('toast');
 const profileButtons = Array.from(document.querySelectorAll('[data-profile]'));
 
+let MESSAGES = {};
+
 function message(key, fallback) {
+  const entry = MESSAGES[key];
+  if (entry?.message) {
+    return entry.message;
+  }
   const value = chrome.i18n.getMessage(key);
   return value || fallback;
 }
 
-const uiLanguage = (chrome.i18n.getUILanguage?.() ?? 'ar').toLowerCase();
-const isArabic = uiLanguage.startsWith('ar');
-document.documentElement.lang = isArabic ? 'ar' : 'en';
-document.documentElement.dir = isArabic ? 'rtl' : 'ltr';
-for (const element of document.querySelectorAll('[data-i18n]')) {
-  const value = chrome.i18n.getMessage(element.dataset.i18n);
-  if (value) {
-    element.textContent = value;
+let STATE_LABELS = {};
+let ERROR_LABELS = {};
+
+function applyLocale(lang) {
+  const direction = lang === 'ar' ? 'rtl' : 'ltr';
+  document.documentElement.lang = lang;
+  document.documentElement.dir = direction;
+
+  for (const element of document.querySelectorAll('[data-i18n]')) {
+    const value = message(element.dataset.i18n, element.textContent);
+    if (value) {
+      element.textContent = value;
+    }
   }
+  for (const element of document.querySelectorAll('[data-i18n-aria-label]')) {
+    const value = message(
+      element.dataset.i18nAriaLabel,
+      element.getAttribute('aria-label') ?? '',
+    );
+    if (value) {
+      element.setAttribute('aria-label', value);
+    }
+  }
+
+  STATE_LABELS = {
+    idle: message('statusIdle', 'جاهز'),
+    starting: message('statusStarting', 'بيبدأ…'),
+    active: message('statusActive', 'شغال'),
+    degraded: message('statusDegraded', 'وضع آمن — الصوت الأصلي'),
+    stopping: message('statusStopping', 'بيوقف…'),
+    error: message('statusError', 'خطأ'),
+  };
+
+  ERROR_LABELS = {
+    E_DRM: message('errDrm', 'الصوت محمي (DRM) — الالتقاط غير مسموح.'),
+    E_NO_AUDIO: message('errNoAudio', 'مفيش صوت في التاب.'),
+    E_CAPTURE: message('errCapture', 'فشل التقاط صوت التاب.'),
+    E_ENGINE: message('errEngine', 'المحرك غير محمّل — رجع الصوت الأصلي.'),
+    E_OFFSCREEN: message('errOffscreen', 'فشل تشغيل الـoffscreen.'),
+    E_TAB_CLOSED: message('errTabClosed', 'التاب اتقفل.'),
+    E_TIMEOUT: message('errTimeout', 'انتهت مهلة الأمر.'),
+    E_BUSY: message('errBusy', 'فيه جلسة شغالة بالفعل.'),
+    E_SCHEMA: message('errSchema', 'رسالة غير صالحة.'),
+    E_MEMORY: message('errMemory', 'الذاكرة فوق الحد — رجع الصوت الأصلي.'),
+  };
+
+  powerLabel.textContent = isRunning(currentState)
+    ? message('powerOff', 'إيقاف')
+    : message('powerOn', 'تشغيل');
 }
-for (const element of document.querySelectorAll('[data-i18n-aria-label]')) {
-  const value = chrome.i18n.getMessage(element.dataset.i18nAriaLabel);
-  if (value) {
-    element.setAttribute('aria-label', value);
+
+async function loadMessages(lang) {
+  try {
+    const response = await fetch(
+      chrome.runtime.getURL(`_locales/${lang}/messages.json`),
+    );
+    MESSAGES = response.ok ? await response.json() : {};
+  } catch {
+    MESSAGES = {};
   }
 }
 
-const STATE_LABELS = {
-  idle: message('statusIdle', 'جاهز'),
-  starting: message('statusStarting', 'بيبدأ…'),
-  active: message('statusActive', 'شغال'),
-  degraded: message('statusDegraded', 'وضع آمن — الصوت الأصلي'),
-  stopping: message('statusStopping', 'بيوقف…'),
-  error: message('statusError', 'خطأ'),
-};
-
-const ERROR_LABELS = {
-  E_DRM: message('errDrm', 'الصوت محمي (DRM) — الالتقاط غير مسموح.'),
-  E_NO_AUDIO: message('errNoAudio', 'مفيش صوت في التاب.'),
-  E_CAPTURE: message('errCapture', 'فشل التقاط صوت التاب.'),
-  E_ENGINE: message('errEngine', 'المحرك غير محمّل — رجع الصوت الأصلي.'),
-  E_OFFSCREEN: message('errOffscreen', 'فشل تشغيل الـoffscreen.'),
-  E_TAB_CLOSED: message('errTabClosed', 'التاب اتقفل.'),
-  E_TIMEOUT: message('errTimeout', 'انتهت مهلة الأمر.'),
-  E_BUSY: message('errBusy', 'فيه جلسة شغالة بالفعل.'),
-  E_SCHEMA: message('errSchema', 'رسالة غير صالحة.'),
-  E_MEMORY: message('errMemory', 'الذاكرة فوق الحد — رجع الصوت الأصلي.'),
-};
+function resolveLanguage() {
+  if (settings.language === 'ar' || settings.language === 'en') {
+    return settings.language;
+  }
+  const ui = (chrome.i18n.getUILanguage?.() ?? 'ar').toLowerCase();
+  return ui.startsWith('ar') ? 'ar' : 'en';
+}
 
 const settings = {
   strength: 1,
   profile: 0,
   ducking: 1.0,
   animation: true,
+  language: 'ar',
 };
 
 let currentState = 'idle';
@@ -111,6 +150,31 @@ function drawBars(active, t) {
   const bars = 30;
   const gap = 3;
   const barWidth = (width - gap * (bars - 1)) / bars;
+
+  ctx.strokeStyle = 'rgba(17,17,17,0.18)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, height / 2);
+  ctx.lineTo(width, height / 2);
+  ctx.stroke();
+
+  if (!active) {
+    /* Idle: a calm wave instead of a row of dots. */
+    ctx.strokeStyle = 'rgba(20, 184, 166, 0.85)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let x = 0; x <= width; x += 2) {
+      const y = height / 2 + Math.sin(x / 24) * 6 + Math.sin(x / 11) * 2.2;
+      if (x === 0) {
+        ctx.moveTo(x, y);
+      } else {
+        ctx.lineTo(x, y);
+      }
+    }
+    ctx.stroke();
+    return;
+  }
+
   ctx.fillStyle = '#14b8a6';
   for (let i = 0; i < bars; ++i) {
     const wave = Math.sin(t * 2.2 + i * 0.55) * 0.5 + 0.5;
@@ -124,13 +188,6 @@ function drawBars(active, t) {
     ctx.roundRect(x, y, barWidth, barHeight, radius);
     ctx.fill();
   }
-
-  ctx.strokeStyle = 'rgba(17,17,17,0.18)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(0, height / 2);
-  ctx.lineTo(width, height / 2);
-  ctx.stroke();
 }
 
 function animateVisualizer(active) {
@@ -303,13 +360,19 @@ function applySettingsToUi() {
   strengthValue.textContent = `${Math.round(settings.strength * 100)}%`;
 
   for (const button of profileButtons) {
-    button.classList.toggle('active', Number(button.dataset.profile) === settings.profile);
+    const active = Number(button.dataset.profile) === settings.profile;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', active ? 'true' : 'false');
   }
   for (const button of duckingSeg.querySelectorAll('button')) {
-    button.classList.toggle(
-      'active',
-      Math.abs(Number(button.dataset.ducking) - settings.ducking) < 0.01,
-    );
+    const active = Math.abs(Number(button.dataset.ducking) - settings.ducking) < 0.01;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', active ? 'true' : 'false');
+  }
+  for (const button of languageSeg.querySelectorAll('button')) {
+    const active = button.dataset.lang === settings.language;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', active ? 'true' : 'false');
   }
   animationToggle.setAttribute('aria-checked', settings.animation ? 'true' : 'false');
   if (!settings.animation) {
@@ -350,6 +413,16 @@ for (const button of profileButtons) {
     void pushSettings();
   });
 }
+
+languageSeg.addEventListener('click', async (event) => {
+  const button = event.target.closest('button[data-lang]');
+  if (!button) {
+    return;
+  }
+  settings.language = button.dataset.lang;
+  await chrome.storage.local.set({ language: settings.language });
+  window.location.reload();
+});
 
 duckingSeg.addEventListener('click', (event) => {
   const button = event.target.closest('button[data-ducking]');
@@ -414,6 +487,13 @@ document.addEventListener('visibilitychange', () => {
 });
 
 async function init() {
+  const storedLanguage = await chrome.storage.local.get({ language: 'ar' });
+  settings.language = ['ar', 'en', 'auto'].includes(storedLanguage.language)
+    ? storedLanguage.language
+    : 'ar';
+  await loadMessages(resolveLanguage());
+  applyLocale(resolveLanguage());
+
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (tab?.title) {
     tabTitle.textContent = tab.title;
@@ -423,6 +503,7 @@ async function init() {
   await loadSettings();
   await refresh();
   drawBars(false, 0);
+  window.__safiReady = true;
 }
 
 void init();
