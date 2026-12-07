@@ -446,7 +446,7 @@ void test_profiles_and_loudness() {
       side_in, balanced_side, strong_side, natural_side);
 
   check(balanced_mid > 0.6f * mid_in, "balanced keeps the voice level");
-  check(balanced_mid < 1.8f * mid_in, "balanced does not over-boost the voice");
+  check(balanced_mid < 2.5f * mid_in, "balanced does not over-boost the voice");
   check(balanced_side < 0.4f * side_in, "balanced attenuates side music");
   check(natural_mid >= balanced_mid * 0.95f, "natural keeps at least as much voice");
   check(strong_side <= balanced_side * 1.05f, "strong removes at least as much side");

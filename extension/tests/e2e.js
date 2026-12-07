@@ -87,9 +87,11 @@ document.getElementById('start').addEventListener('click', async () => {
     const splitter = audioContext.createChannelSplitter(2);
     const left = makeAnalyser(audioContext);
     const right = makeAnalyser(audioContext);
+    const centerIn = makeAnalyser(audioContext);
     pipeline.node.connect(splitter);
     splitter.connect(left, 0);
     splitter.connect(right, 1);
+    centerEnvelope.connect(centerIn);
 
     if (soakMode) {
       /* Long-running mode: keep the graph alive and expose live metrics. */
@@ -120,11 +122,15 @@ document.getElementById('start').addEventListener('click', async () => {
     }
     const midRms = Math.sqrt(midSum / l.data.length);
     const sideRms = Math.sqrt(sideSum / l.data.length);
+    const centerInRms = readRms(centerIn).rms;
+    const midRatio = centerInRms > 1e-6 ? midRms / centerInRms : 0;
 
     window.__safiResult = {
-      ok: l.finite && r.finite && midRms > 0.05 && sideRms < 0.05,
+      ok: l.finite && r.finite && midRms > 0.05 && sideRms < 0.05 && midRatio > 0.5,
       midRms,
       sideRms,
+      centerInRms,
+      midRatio,
       peak: Math.max(l.peak, r.peak),
       finite: l.finite && r.finite,
       sampleRate: audioContext.sampleRate,
