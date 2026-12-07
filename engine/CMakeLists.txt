@@ -3,6 +3,7 @@ project(safi_studio_engine VERSION 0.1.0 LANGUAGES C CXX)
 
 option(SAFI_BUILD_TESTS "Build native unit tests" ON)
 option(SAFI_BUILD_BENCH "Build the native RTF benchmark" ON)
+option(SAFI_BUILD_FUZZ "Build the libFuzzer harness (clang)" OFF)
 option(SAFI_SANITIZE "Enable ASan/UBSan (native only)" OFF)
 option(SAFI_WERROR "Treat warnings in our code as errors" ON)
 
@@ -86,6 +87,12 @@ else()
   target_link_libraries(safi_dsp PUBLIC safi_kissfft)
   safi_strict_flags(safi_dsp)
 
+  if(SAFI_BUILD_FUZZ)
+    # Coverage instrumentation without pulling libFuzzer into the library.
+    target_compile_options(safi_dsp PRIVATE -fsanitize=fuzzer-no-link)
+    target_compile_options(safi_kissfft PRIVATE -fsanitize=fuzzer-no-link)
+  endif()
+
   if(SAFI_BUILD_TESTS)
     enable_testing()
     add_executable(safi_dsp_tests tests/test_main.cpp)
@@ -99,5 +106,12 @@ else()
     add_executable(safi_dsp_bench bench/bench_main.cpp)
     target_link_libraries(safi_dsp_bench PRIVATE safi_dsp)
     safi_strict_flags(safi_dsp_bench)
+  endif()
+
+  if(SAFI_BUILD_FUZZ)
+    add_executable(safi_dsp_fuzz fuzz/fuzz_process.cpp)
+    target_link_libraries(safi_dsp_fuzz PRIVATE safi_dsp)
+    safi_strict_flags(safi_dsp_fuzz)
+    target_link_options(safi_dsp_fuzz PRIVATE -fsanitize=fuzzer,address,undefined)
   endif()
 endif()
