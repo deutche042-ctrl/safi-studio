@@ -21,17 +21,28 @@ mkdirSync(outDir, { recursive: true });
 const DEMO_CASE = 'speech_with_full_music';
 
 function ff(args) {
+  const target = args[args.length - 1];
+  console.log('ffmpeg -> ' + target);
+  const started = Date.now();
   const result = spawnSync(
     'ffmpeg',
     ['-y', '-hide_banner', '-nostdin', '-loglevel', 'error', ...args],
-    { stdio: 'inherit', timeout: 180000 },
+    { stdio: ['ignore', 'pipe', 'pipe'], timeout: 300000, encoding: 'utf8' },
   );
+  const seconds = ((Date.now() - started) / 1000).toFixed(1);
+  if (result.stderr) {
+    process.stderr.write(result.stderr);
+  }
   if (result.error) {
-    throw new Error('ffmpeg spawn failed: ' + result.error.message);
+    throw new Error('ffmpeg spawn failed after ' + seconds + 's: ' + result.error.message);
   }
   if (result.signal || result.status !== 0) {
-    throw new Error('ffmpeg failed (' + (result.signal ?? result.status) + '): ' + args.join(' '));
+    throw new Error(
+      'ffmpeg failed (' + (result.signal ?? result.status) + ') after ' + seconds + 's: '
+        + args.join(' ') + '\n' + (result.stderr ?? ''),
+    );
   }
+  console.log('ffmpeg ok in ' + seconds + 's');
 }
 
 async function renderCards(browser) {
