@@ -269,6 +269,23 @@ export function createController({ effects, config = {} }) {
     return { ok: true, state };
   }
 
+  async function diagnostics() {
+    const base = {
+      state,
+      session,
+      tabId,
+      seq,
+      strength,
+      watchdogActive: watchdogId !== null,
+      watchdogMisses,
+    };
+    if (!isRunning(state)) {
+      return { ok: true, diagnostics: base };
+    }
+    const remote = await dispatch('diagnostics');
+    return { ok: true, diagnostics: { ...base, offscreen: remote } };
+  }
+
   /* The page fullscreen hook is only a liveness probe; the audio graph is
    * independent of the page layout. */
   async function onFullscreen(active) {
@@ -307,6 +324,7 @@ export function createController({ effects, config = {} }) {
     setStrength,
     onTabNavigated,
     onFullscreen,
+    diagnostics,
     get state() {
       return state;
     },

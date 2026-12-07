@@ -118,3 +118,8 @@ button:disabled {
   margin-top: 6px;
   accent-color: var(--accent);
 }
+
+.wide {
+  width: 100%;
+  margin-top: 12px;
+}

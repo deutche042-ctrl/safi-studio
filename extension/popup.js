@@ -5,6 +5,7 @@ const statusDot = document.getElementById('dot');
 const detail = document.getElementById('detail');
 const strengthInput = document.getElementById('strength');
 const strengthValue = document.getElementById('strengthValue');
+const diagnosticsButton = document.getElementById('diagnostics');
 
 const STATE_LABELS = {
   idle: 'جاهز',
@@ -69,6 +70,17 @@ strengthInput.addEventListener('change', async () => {
   const value = Number(strengthInput.value) / 100;
   await chrome.storage.local.set({ strength: value });
   await send({ type: 'set', strength: value });
+});
+
+diagnosticsButton.addEventListener('click', async () => {
+  const response = await send({ type: 'diagnostics' });
+  const text = JSON.stringify(response?.diagnostics ?? response ?? {}, null, 2);
+  try {
+    await navigator.clipboard.writeText(text);
+    detail.textContent = 'اتنسخ التشخيص للحافظة.';
+  } catch {
+    detail.textContent = text.slice(0, 140);
+  }
 });
 
 startButton.addEventListener('click', async () => {

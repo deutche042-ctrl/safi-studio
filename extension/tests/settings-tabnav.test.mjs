@@ -36,6 +36,15 @@ function makeRig(options = {}) {
       if (command === 'set') {
         return { ok: true, strength: envelope.payload.strength };
       }
+      if (command === 'diagnostics') {
+        return {
+          ok: true,
+          engineReady: true,
+          sampleRate: 48000,
+          stats: { overflow: 0, fault: 0 },
+          heartbeat: 42,
+        };
+      }
       return { ok: false, code: 'E_SCHEMA' };
     },
     setInterval: () => 1,
@@ -106,6 +115,26 @@ test('tab follow fails open when navigating into a DRM host', async () => {
   assert.equal(controller.state, 'idle');
   assert.ok(rig.calls.unmute >= 1);
   assert.equal(rig.calls.stop, 1);
+});
+
+test('diagnostics reports local state and offscreen stats', async () => {
+  const rig = makeRig();
+  const controller = createController({ effects: rig.effects });
+
+  const idle = await controller.diagnostics();
+  assert.equal(idle.ok, true);
+  assert.equal(idle.diagnostics.state, 'idle');
+  assert.equal(idle.diagnostics.offscreen, undefined);
+
+  await controller.start({ tabId: 9, streamId: 's' });
+  const running = await controller.diagnostics();
+  assert.equal(running.diagnostics.state, 'active');
+  assert.equal(running.diagnostics.offscreen.engineReady, true);
+  assert.equal(running.diagnostics.offscreen.sampleRate, 48000);
+  assert.equal(running.diagnostics.offscreen.heartbeat, 42);
+  assert.equal(running.diagnostics.watchdogActive, true);
+
+  await controller.stop();
 });
 
 test('fullscreen is a liveness probe, not a capture reset', async () => {
