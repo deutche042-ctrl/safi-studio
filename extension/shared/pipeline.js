@@ -24,7 +24,7 @@ export function allocateSharedMemory(channels) {
     outSab: new SharedArrayBuffer(CAPACITY * channels * 4),
     idxSab: new SharedArrayBuffer(8 * 4),
     ctrlSab: new SharedArrayBuffer(4),
-    paramSab: new SharedArrayBuffer(16),
+    paramSab: new SharedArrayBuffer(32),
   };
 }
 
