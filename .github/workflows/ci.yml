@@ -201,7 +201,9 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: popup-screenshot
-          path: e2e/popup.png
+          path: |
+            e2e/popup.png
+            e2e/popup-ar.png
           if-no-files-found: error
 
   soak:

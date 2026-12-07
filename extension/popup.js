@@ -111,6 +111,31 @@ function drawBars(active, t) {
   const bars = 30;
   const gap = 3;
   const barWidth = (width - gap * (bars - 1)) / bars;
+
+  ctx.strokeStyle = 'rgba(17,17,17,0.18)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, height / 2);
+  ctx.lineTo(width, height / 2);
+  ctx.stroke();
+
+  if (!active) {
+    /* Idle: a calm wave instead of a row of dots. */
+    ctx.strokeStyle = 'rgba(20, 184, 166, 0.85)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let x = 0; x <= width; x += 2) {
+      const y = height / 2 + Math.sin(x / 24) * 6 + Math.sin(x / 11) * 2.2;
+      if (x === 0) {
+        ctx.moveTo(x, y);
+      } else {
+        ctx.lineTo(x, y);
+      }
+    }
+    ctx.stroke();
+    return;
+  }
+
   ctx.fillStyle = '#14b8a6';
   for (let i = 0; i < bars; ++i) {
     const wave = Math.sin(t * 2.2 + i * 0.55) * 0.5 + 0.5;
@@ -124,13 +149,6 @@ function drawBars(active, t) {
     ctx.roundRect(x, y, barWidth, barHeight, radius);
     ctx.fill();
   }
-
-  ctx.strokeStyle = 'rgba(17,17,17,0.18)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(0, height / 2);
-  ctx.lineTo(width, height / 2);
-  ctx.stroke();
 }
 
 function animateVisualizer(active) {
