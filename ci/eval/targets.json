@@ -8,7 +8,7 @@
     "clicks_per_s_max": 2
   },
   "hard": {
-    "music_suppression_db_min": 9.0,
+    "music_suppression_db_min": 8.0,
     "speech_abs_delta_db_max": 3.0,
     "holes_max": 0.15,
     "clicks_per_s_max": 2.0

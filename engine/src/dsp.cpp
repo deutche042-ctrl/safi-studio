@@ -368,7 +368,7 @@ void process_hop(safi_dsp* dsp) {
     const float harm = safi::hpss_mask(dsp->time_median[k], dsp->freq_median[k]);
     const float percussion = (1.0f - harm) * safi::percussive_weight(hz);
     const float gamma = safi::music_gamma(hz, dsp->music_scale);
-    const float gamma_side = safi::music_gamma(hz, dsp->music_scale * 1.15f);
+    const float gamma_side = safi::music_gamma(hz, dsp->music_scale * 1.30f);
     const float guard = dsp->mod_weight * dsp->mod_mask[k];
 
     /* Mid: Wiener suppression against the long-window music bed. Strong peaks
@@ -422,8 +422,8 @@ void process_hop(safi_dsp* dsp) {
           (side_mag * side_mag) / (side_mag * side_mag + gbs * gbs + safi::kEps);
     }
     side_target *= (1.0f - 0.225f * percussion);
-    if (side_target < 0.4f * guard) {
-      side_target = 0.4f * guard;
+    if (side_target < 0.3f * guard) {
+      side_target = 0.3f * guard;
     }
     if (dsp->transient_hold > 0 && hz < 500.0f) {
       side_target *= 0.4f;
@@ -491,9 +491,11 @@ void process_hop(safi_dsp* dsp) {
 
   for (int k = 0; k < bins; ++k) {
     float mid_gain = dsp->mask_smooth[k];
-    if (mid_gain > 0.5f) {
-      mid_gain *= dsp->makeup;
-    }
+    /* Apply the speech makeup smoothly so the keep=0.5 edge cannot click, and
+       so music bins (low keep) never receive it. */
+    const float makeup_weight =
+        safi::clampf((mid_gain - 0.3f) / 0.4f, 0.0f, 1.0f);
+    mid_gain *= 1.0f + (dsp->makeup - 1.0f) * makeup_weight;
     float side_gain = dsp->mask_side[k] * dsp->side_scale;
     if (side_gain > 0.98f) {
       side_gain = 0.98f;
