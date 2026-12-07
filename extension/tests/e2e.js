@@ -32,6 +32,8 @@ document.getElementById('start').addEventListener('click', async () => {
   let audioContext = null;
   let pipeline = null;
   const nodes = [];
+  const soakMode = new URLSearchParams(window.location.search).get('soak') === '1';
+  let keepAlive = false;
   try {
     audioContext = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
     await audioContext.resume();
@@ -89,6 +91,19 @@ document.getElementById('start').addEventListener('click', async () => {
     splitter.connect(left, 0);
     splitter.connect(right, 1);
 
+    if (soakMode) {
+      /* Long-running mode: keep the graph alive and expose live metrics. */
+      keepAlive = true;
+      window.__safiSoak = {
+        stats: () => pipeline.stats(),
+        rms: () => readRms(left).rms,
+        peak: () => readRms(left).peak,
+        finite: () => readRms(left).finite && readRms(right).finite,
+      };
+      window.__safiSoakReady = true;
+      return;
+    }
+
     await new Promise((resolve) => setTimeout(resolve, 1500));
 
     const l = readRms(left);
@@ -123,18 +138,20 @@ document.getElementById('start').addEventListener('click', async () => {
       crossOriginIsolated: globalThis.crossOriginIsolated === true,
     };
   } finally {
-    for (const node of nodes) {
-      try {
-        node.stop();
-      } catch {
-        /* already stopped */
+    if (!keepAlive) {
+      for (const node of nodes) {
+        try {
+          node.stop();
+        } catch {
+          /* already stopped */
+        }
       }
-    }
-    if (pipeline) {
-      pipeline.stop();
-    }
-    if (audioContext) {
-      await audioContext.close().catch(() => {});
+      if (pipeline) {
+        pipeline.stop();
+      }
+      if (audioContext) {
+        await audioContext.close().catch(() => {});
+      }
     }
   }
 });

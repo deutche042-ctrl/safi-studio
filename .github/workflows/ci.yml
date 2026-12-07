@@ -10,6 +10,10 @@ on:
         description: "Tag to publish as a GitHub Release (empty = build only)"
         required: false
         default: ""
+      soak_minutes:
+        description: "Total soak minutes, split over 2 runners (0 = skip, max 720)"
+        required: false
+        default: "0"
 
 permissions:
   contents: read
@@ -159,6 +163,88 @@ jobs:
       - name: Run extension pipeline E2E
         working-directory: e2e
         run: xvfb-run -a node run.mjs
+
+  a11y:
+    name: a11y
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "20"
+
+      - name: Install harness deps
+        working-directory: e2e
+        run: npm install --no-audit --no-fund
+
+      - name: Install Chromium and xvfb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb
+          cd e2e && npx playwright install --with-deps chromium
+
+      - name: Stage axe into the extension
+        run: cp e2e/node_modules/axe-core/axe.min.js extension/axe.min.js
+
+      - name: Run axe (WCAG 2 A/AA)
+        working-directory: e2e
+        run: xvfb-run -a node a11y.mjs
+
+  soak:
+    name: soak
+    if: github.event_name == 'workflow_dispatch' && inputs.soak_minutes != '' && inputs.soak_minutes != '0'
+    needs: wasm
+    strategy:
+      fail-fast: true
+      matrix:
+        part: [1, 2]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "20"
+
+      - name: Download WASM artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: safi-dsp-wasm
+          path: build-wasm
+
+      - name: Stage engine in the extension
+        run: |
+          mkdir -p extension/engine
+          cp build-wasm/safi_dsp.mjs build-wasm/safi_dsp.wasm extension/engine/
+
+      - name: Install harness deps
+        working-directory: e2e
+        run: npm install --no-audit --no-fund
+
+      - name: Install Chromium and xvfb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb
+          cd e2e && npx playwright install --with-deps chromium
+
+      - name: Soak (part ${{ matrix.part }} of 2)
+        working-directory: e2e
+        run: |
+          TOTAL="${{ inputs.soak_minutes }}"
+          HALF=$((TOTAL / 2))
+          echo "soak part ${{ matrix.part }}: ${HALF} minutes (total ${TOTAL})"
+          SOAK_MINUTES="$HALF" xvfb-run -a node soak.mjs
 
   fuzz:
     name: fuzz
