@@ -12,6 +12,7 @@ export const IDX = Object.freeze({
   OVERFLOW: 5,
   FAULT: 6,
   HEARTBEAT: 7,
+  UNDERRUN: 8,
 });
 
 export function sharedMemoryAvailable() {
@@ -22,9 +23,9 @@ export function allocateSharedMemory(channels) {
   return {
     inSab: new SharedArrayBuffer(CAPACITY * channels * 4),
     outSab: new SharedArrayBuffer(CAPACITY * channels * 4),
-    idxSab: new SharedArrayBuffer(8 * 4),
+    idxSab: new SharedArrayBuffer(12 * 4),
     ctrlSab: new SharedArrayBuffer(4),
-    paramSab: new SharedArrayBuffer(16),
+    paramSab: new SharedArrayBuffer(32),
   };
 }
 
@@ -42,6 +43,8 @@ export async function createPipeline({
   channels = 2,
   sampleRate,
   strength = 1.0,
+  profile = 0,
+  ducking = 1.0,
   workerUrl = 'dsp-worker.js',
   workletUrl = 'worklets/ring-buffer-worklet.js',
   onFault = () => {},
@@ -59,11 +62,20 @@ export async function createPipeline({
   const strengthBits = new Float32Array(1);
   const strengthInts = new Int32Array(strengthBits.buffer);
 
+  function writeFloat(index, value) {
+    strengthBits[0] = value;
+    Atomics.store(paramI32, index, strengthInts[0]);
+  }
+  function readFloat(index) {
+    strengthInts[0] = Atomics.load(paramI32, index);
+    return strengthBits[0];
+  }
   function writeStrength(value) {
-    strengthBits[0] = clamp01(value);
-    Atomics.store(paramI32, 0, strengthInts[0]);
+    writeFloat(0, clamp01(value));
   }
   writeStrength(strength);
+  Atomics.store(paramI32, 1, profile === 1 || profile === 2 ? profile : 0);
+  writeFloat(2, ducking);
 
   const worker = new Worker(workerUrl, { type: 'module' });
   const ready = new Promise((resolve, reject) => {
@@ -92,6 +104,8 @@ export async function createPipeline({
     channels,
     sampleRate: sampleRate ?? audioContext.sampleRate,
     strength: clamp01(strength),
+    profile,
+    ducking,
   });
 
   try {
@@ -159,14 +173,34 @@ export async function createPipeline({
       return {
         overflow: Atomics.load(idx, IDX.OVERFLOW),
         fault: Atomics.load(idx, IDX.FAULT),
+        underruns: Atomics.load(idx, IDX.UNDERRUN),
       };
     },
     heartbeat() {
       return Atomics.load(idx, IDX.HEARTBEAT);
     },
+    debug() {
+      return {
+        presence: readFloat(3),
+        makeup: readFloat(4),
+        mask: readFloat(5),
+        duck: readFloat(6),
+        outRms: readFloat(7),
+      };
+    },
     setStrength(value) {
       writeStrength(value);
       return clamp01(value);
+    },
+    setProfile(value) {
+      const next = value === 1 || value === 2 ? value : 0;
+      Atomics.store(paramI32, 1, next);
+      return next;
+    },
+    setDucking(value) {
+      const next = Number.isFinite(value) ? value : 1.0;
+      writeFloat(2, next);
+      return next;
     },
   };
 }

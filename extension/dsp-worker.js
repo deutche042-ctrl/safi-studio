@@ -27,13 +27,20 @@ let inRead = 0;
 let outWrite = 0;
 let paramI32 = null;
 let lastStrength = -1;
+let lastProfile = -1;
+let lastDucking = -1;
 
-const strengthBits = new Float32Array(1);
-const strengthInts = new Int32Array(strengthBits.buffer);
+const paramBits = new Float32Array(1);
+const paramInts = new Int32Array(paramBits.buffer);
 
-function readStrength() {
-  strengthInts[0] = Atomics.load(paramI32, 0);
-  return strengthBits[0];
+function readFloat(index) {
+  paramInts[0] = Atomics.load(paramI32, index);
+  return paramBits[0];
+}
+
+function publishFloat(index, value) {
+  paramBits[0] = value;
+  Atomics.store(paramI32, index, paramInts[0]);
 }
 
 function fault(code) {
@@ -64,7 +71,11 @@ async function start(data) {
   }
   module._safi_dsp_set_mode(dsp, 1);
   lastStrength = typeof data.strength === 'number' ? data.strength : 1.0;
+  lastProfile = Number.isInteger(data.profile) ? data.profile : 0;
+  lastDucking = typeof data.ducking === 'number' ? data.ducking : 1.0;
   module._safi_dsp_set_strength(dsp, lastStrength);
+  module._safi_dsp_set_profile(dsp, lastProfile);
+  module._safi_dsp_set_ducking(dsp, lastDucking);
 
   inPtr = module._malloc(BLOCK * channels * 4);
   outPtr = module._malloc(BLOCK * channels * 4);
@@ -124,11 +135,27 @@ function loop() {
       Atomics.store(idx, IDX_OUT_WRITE, outWrite);
       Atomics.add(idx, IDX_HEARTBEAT, 1);
 
-      const strength = readStrength();
+      const strength = readFloat(0);
       if (strength !== lastStrength) {
         moduleRef._safi_dsp_set_strength(dsp, strength);
         lastStrength = strength;
       }
+      const profile = Atomics.load(paramI32, 1);
+      if (profile !== lastProfile) {
+        moduleRef._safi_dsp_set_profile(dsp, profile);
+        lastProfile = profile;
+      }
+      const ducking = readFloat(2);
+      if (ducking !== lastDucking) {
+        moduleRef._safi_dsp_set_ducking(dsp, ducking);
+        lastDucking = ducking;
+      }
+
+      publishFloat(3, moduleRef._safi_dsp_debug_presence(dsp));
+      publishFloat(4, moduleRef._safi_dsp_debug_makeup(dsp));
+      publishFloat(5, moduleRef._safi_dsp_debug_mask(dsp));
+      publishFloat(6, moduleRef._safi_dsp_debug_duck(dsp));
+      publishFloat(7, moduleRef._safi_dsp_debug_out_rms(dsp));
     } else {
       Atomics.wait(ctrl, 0, 0, 3);
     }

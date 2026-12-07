@@ -1,11 +1,21 @@
-const startButton = document.getElementById('start');
-const stopButton = document.getElementById('stop');
-const statusText = document.getElementById('status');
-const statusDot = document.getElementById('dot');
-const detail = document.getElementById('detail');
-const strengthInput = document.getElementById('strength');
-const strengthValue = document.getElementById('strengthValue');
-const diagnosticsButton = document.getElementById('diagnostics');
+const $ = (id) => document.getElementById(id);
+
+const powerButton = $('powerBtn');
+const powerLabel = $('powerLabel');
+const tabTitle = $('tabTitle');
+const vizLabel = $('vizLabel');
+const canvas = $('visualizer');
+const strengthInput = $('strength');
+const strengthValue = $('strengthValue');
+const errorToast = $('errorToast');
+const errorMsg = $('errorMsg');
+const loadingOverlay = $('loadingOverlay');
+const progressBar = $('progressBar');
+const settingsOverlay = $('settingsOverlay');
+const animationToggle = $('animationToggle');
+const duckingSeg = $('duckingSeg');
+const toast = $('toast');
+const profileButtons = Array.from(document.querySelectorAll('[data-profile]'));
 
 function message(key, fallback) {
   const value = chrome.i18n.getMessage(key);
@@ -20,6 +30,12 @@ for (const element of document.querySelectorAll('[data-i18n]')) {
   const value = chrome.i18n.getMessage(element.dataset.i18n);
   if (value) {
     element.textContent = value;
+  }
+}
+for (const element of document.querySelectorAll('[data-i18n-aria-label]')) {
+  const value = chrome.i18n.getMessage(element.dataset.i18nAriaLabel);
+  if (value) {
+    element.setAttribute('aria-label', value);
   }
 }
 
@@ -45,22 +61,171 @@ const ERROR_LABELS = {
   E_MEMORY: message('errMemory', 'الذاكرة فوق الحد — رجع الصوت الأصلي.'),
 };
 
-function render(state, message) {
-  const nextState = STATE_LABELS[state] ? state : 'idle';
-  statusText.textContent = STATE_LABELS[nextState];
-  statusDot.dataset.state = nextState;
-  const running = nextState === 'active' || nextState === 'degraded' ||
-    nextState === 'starting' || nextState === 'stopping';
-  startButton.disabled = running;
-  stopButton.disabled = nextState === 'idle';
-  if (message) {
-    detail.textContent = message;
+const settings = {
+  strength: 1,
+  profile: 0,
+  ducking: 1.0,
+  animation: true,
+};
+
+let currentState = 'idle';
+let vizFrame = 0;
+let loadingTimer = null;
+let progressTimer = null;
+
+function isRunning(state) {
+  return state === 'active' || state === 'degraded';
+}
+
+function showError(text) {
+  if (!text) {
+    errorToast.hidden = true;
+    return;
+  }
+  errorMsg.textContent = text;
+  errorToast.hidden = false;
+}
+
+function showToast(text, isError = false) {
+  toast.textContent = text;
+  toast.classList.toggle('error', isError);
+  toast.hidden = false;
+  setTimeout(() => {
+    toast.hidden = true;
+  }, 2200);
+}
+
+function stopVisualizer() {
+  if (vizFrame) {
+    cancelAnimationFrame(vizFrame);
+    vizFrame = 0;
   }
 }
 
-async function send(message) {
+function drawBars(active, t) {
+  const ctx = canvas.getContext('2d');
+  const width = canvas.width;
+  const height = canvas.height;
+  ctx.clearRect(0, 0, width, height);
+
+  const bars = 30;
+  const gap = 3;
+  const barWidth = (width - gap * (bars - 1)) / bars;
+  ctx.fillStyle = '#14b8a6';
+  for (let i = 0; i < bars; ++i) {
+    const wave = Math.sin(t * 2.2 + i * 0.55) * 0.5 + 0.5;
+    const wave2 = Math.sin(t * 1.1 + i * 0.21) * 0.5 + 0.5;
+    const level = active ? 0.18 + 0.78 * (wave * 0.65 + wave2 * 0.35) : 0.12;
+    const barHeight = Math.max(3, level * (height - 8));
+    const x = i * (barWidth + gap);
+    const y = (height - barHeight) / 2;
+    ctx.beginPath();
+    const radius = Math.min(barWidth / 2, 2.5);
+    ctx.roundRect(x, y, barWidth, barHeight, radius);
+    ctx.fill();
+  }
+
+  ctx.strokeStyle = 'rgba(17,17,17,0.18)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, height / 2);
+  ctx.lineTo(width, height / 2);
+  ctx.stroke();
+}
+
+function animateVisualizer(active) {
+  stopVisualizer();
+  if (!settings.animation) {
+    drawBars(false, 0);
+    return;
+  }
+  const start = performance.now();
+  const tick = (now) => {
+    drawBars(active, (now - start) / 1000);
+    if (active) {
+      vizFrame = requestAnimationFrame(tick);
+    } else {
+      vizFrame = 0;
+    }
+  };
+  if (active) {
+    vizFrame = requestAnimationFrame(tick);
+  } else {
+    drawBars(false, 0);
+  }
+}
+
+function showLoading(show) {
+  if (loadingTimer) {
+    clearTimeout(loadingTimer);
+    loadingTimer = null;
+  }
+  if (progressTimer) {
+    clearInterval(progressTimer);
+    progressTimer = null;
+  }
+  if (!show || !settings.animation) {
+    loadingOverlay.hidden = true;
+    return;
+  }
+  progressBar.style.width = '8%';
+  loadingOverlay.hidden = false;
+  let progress = 8;
+  progressTimer = setInterval(() => {
+    progress = Math.min(92, progress + 9);
+    progressBar.style.width = `${progress}%`;
+  }, 120);
+}
+
+function finishLoading() {
+  if (progressTimer) {
+    clearInterval(progressTimer);
+    progressTimer = null;
+  }
+  if (!loadingOverlay.hidden) {
+    progressBar.style.width = '100%';
+    loadingTimer = setTimeout(() => {
+      loadingOverlay.hidden = true;
+    }, 220);
+  }
+}
+
+function render(state, errorText) {
+  currentState = state;
+  const running = isRunning(state);
+  const busy = state === 'starting' || state === 'stopping';
+
+  powerButton.classList.toggle('running', running);
+  powerButton.setAttribute('aria-pressed', running ? 'true' : 'false');
+  powerButton.disabled = busy;
+  powerLabel.textContent = running
+    ? message('powerOff', 'إيقاف')
+    : message('powerOn', 'تشغيل');
+
+  if (state === 'starting') {
+    vizLabel.textContent = message('visualizerActive', 'بيفصل…');
+    showLoading(true);
+  } else if (state === 'active') {
+    vizLabel.textContent = message('visualizerActive', 'بيفصل…');
+    finishLoading();
+  } else if (state === 'degraded') {
+    vizLabel.textContent = STATE_LABELS.degraded;
+    finishLoading();
+  } else if (state === 'error') {
+    vizLabel.textContent = STATE_LABELS.error;
+    finishLoading();
+  } else {
+    vizLabel.textContent = STATE_LABELS[state] ?? message('visualizerIdle', 'جاهز');
+    finishLoading();
+  }
+
+  animateVisualizer(running || state === 'starting');
+  showError(errorText ? ERROR_LABELS[errorText] ?? message('errUnknown', 'فشل غير معروف.') : '');
+}
+
+async function send(payload) {
   try {
-    return await chrome.runtime.sendMessage(message);
+    return await chrome.runtime.sendMessage(payload);
   } catch {
     return { ok: false, code: 'E_OFFSCREEN', state: 'error' };
   }
@@ -71,41 +236,12 @@ async function refresh() {
   render(response?.state ?? 'idle');
 }
 
-async function loadStrength() {
-  const stored = await chrome.storage.local.get('strength');
-  const pct = Math.round((Number.isFinite(stored.strength) ? stored.strength : 1) * 100);
-  strengthValue.textContent = `${pct}%`;
-  strengthInput.value = String(pct);
-  await send({ type: 'set', strength: pct / 100 });
-}
-
-strengthInput.addEventListener('input', () => {
-  strengthValue.textContent = `${strengthInput.value}%`;
-});
-
-strengthInput.addEventListener('change', async () => {
-  const value = Number(strengthInput.value) / 100;
-  await chrome.storage.local.set({ strength: value });
-  await send({ type: 'set', strength: value });
-});
-
-diagnosticsButton.addEventListener('click', async () => {
-  const response = await send({ type: 'diagnostics' });
-  const text = JSON.stringify(response?.diagnostics ?? response ?? {}, null, 2);
-  try {
-    await navigator.clipboard.writeText(text);
-    detail.textContent = message('copied', 'اتنسخ التشخيص للحافظة.');
-  } catch {
-    detail.textContent = text.slice(0, 140);
-  }
-});
-
-startButton.addEventListener('click', async () => {
-  startButton.disabled = true;
+async function startFlow() {
+  showError('');
   render('starting');
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab || !Number.isInteger(tab.id)) {
-    render('error', ERROR_LABELS.E_TAB_CLOSED);
+    render('error', 'E_TAB_CLOSED');
     return;
   }
 
@@ -113,28 +249,180 @@ startButton.addEventListener('click', async () => {
   try {
     streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tab.id });
   } catch {
-    render('error', ERROR_LABELS.E_CAPTURE);
+    render('error', 'E_CAPTURE');
     return;
   }
 
   const response = await send({ type: 'start', tabId: tab.id, streamId });
-  render(response?.state ?? 'idle');
   if (!response?.ok) {
-    detail.textContent =
-      ERROR_LABELS[response?.code] ?? message('errUnknown', 'فشل غير معروف.');
-  } else if (response.mode === 'passthrough') {
-    detail.textContent = message(
-      'passthroughNote',
-      'المحرك جاهز لكن مسار المعالجة غير مفعّل.',
-    );
+    render(response?.state ?? 'error', response?.code ?? 'E_ENGINE');
+    return;
+  }
+  render(response.state ?? 'active');
+  if (response.mode === 'passthrough') {
+    showToast(message('passthroughNote', 'المحرك جاهز لكن مسار المعالجة غير مفعّل.'), true);
+  }
+}
+
+async function stopFlow() {
+  render('stopping');
+  const response = await send({ type: 'stop' });
+  render(response?.state ?? 'idle');
+}
+
+powerButton.addEventListener('click', () => {
+  if (isRunning(currentState) || currentState === 'degraded') {
+    void stopFlow();
+  } else if (currentState !== 'starting' && currentState !== 'stopping') {
+    void startFlow();
   }
 });
 
-stopButton.addEventListener('click', async () => {
-  stopButton.disabled = true;
-  const response = await send({ type: 'stop' });
-  render(response?.state ?? 'idle');
+/* ----- settings ----- */
+
+async function pushSettings() {
+  await send({
+    type: 'set',
+    strength: settings.strength,
+    profile: settings.profile,
+    ducking: settings.ducking,
+  });
+}
+
+async function persistSettings() {
+  await chrome.storage.local.set({
+    strength: settings.strength,
+    profile: settings.profile,
+    ducking: settings.ducking,
+    animation: settings.animation,
+  });
+}
+
+function applySettingsToUi() {
+  strengthInput.value = String(Math.round(settings.strength * 100));
+  strengthValue.textContent = `${Math.round(settings.strength * 100)}%`;
+
+  for (const button of profileButtons) {
+    button.classList.toggle('active', Number(button.dataset.profile) === settings.profile);
+  }
+  for (const button of duckingSeg.querySelectorAll('button')) {
+    button.classList.toggle(
+      'active',
+      Math.abs(Number(button.dataset.ducking) - settings.ducking) < 0.01,
+    );
+  }
+  animationToggle.setAttribute('aria-checked', settings.animation ? 'true' : 'false');
+  if (!settings.animation) {
+    loadingOverlay.hidden = true;
+  }
+}
+
+async function loadSettings() {
+  const stored = await chrome.storage.local.get({
+    strength: 1,
+    profile: 0,
+    ducking: 1.0,
+    animation: true,
+  });
+  settings.strength = Number.isFinite(stored.strength) ? stored.strength : 1;
+  settings.profile = [0, 1, 2].includes(Number(stored.profile)) ? Number(stored.profile) : 0;
+  settings.ducking = Number.isFinite(stored.ducking) ? Number(stored.ducking) : 1.0;
+  settings.animation = stored.animation !== false;
+  applySettingsToUi();
+  await pushSettings();
+}
+
+strengthInput.addEventListener('input', () => {
+  strengthValue.textContent = `${strengthInput.value}%`;
 });
 
-void refresh();
-void loadStrength();
+strengthInput.addEventListener('change', () => {
+  settings.strength = Number(strengthInput.value) / 100;
+  void persistSettings();
+  void pushSettings();
+});
+
+for (const button of profileButtons) {
+  button.addEventListener('click', () => {
+    settings.profile = Number(button.dataset.profile);
+    applySettingsToUi();
+    void persistSettings();
+    void pushSettings();
+  });
+}
+
+duckingSeg.addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-ducking]');
+  if (!button) {
+    return;
+  }
+  settings.ducking = Number(button.dataset.ducking);
+  applySettingsToUi();
+  void persistSettings();
+  void pushSettings();
+});
+
+animationToggle.addEventListener('click', () => {
+  settings.animation = !settings.animation;
+  applySettingsToUi();
+  void persistSettings();
+  if (!settings.animation) {
+    stopVisualizer();
+    drawBars(false, 0);
+  } else {
+    animateVisualizer(isRunning(currentState));
+  }
+});
+
+$('settingsBtn').addEventListener('click', () => {
+  settingsOverlay.hidden = false;
+});
+
+$('settingsClose').addEventListener('click', () => {
+  settingsOverlay.hidden = true;
+});
+
+settingsOverlay.addEventListener('click', (event) => {
+  if (event.target === settingsOverlay) {
+    settingsOverlay.hidden = true;
+  }
+});
+
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') {
+    settingsOverlay.hidden = true;
+  }
+});
+
+$('diagnostics').addEventListener('click', async () => {
+  const response = await send({ type: 'diagnostics' });
+  const text = JSON.stringify(response?.diagnostics ?? response ?? {}, null, 2);
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(message('copied', 'اتنسخ التشخيص للحافظة.'));
+  } catch {
+    showToast(message('errUnknown', 'فشل غير معروف.'), true);
+  }
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    stopVisualizer();
+  } else if (settings.animation) {
+    animateVisualizer(isRunning(currentState) || currentState === 'starting');
+  }
+});
+
+async function init() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (tab?.title) {
+    tabTitle.textContent = tab.title;
+  } else {
+    tabTitle.textContent = message('tabLoading', 'بيقرأ التاب…');
+  }
+  await loadSettings();
+  await refresh();
+  drawBars(false, 0);
+}
+
+void init();

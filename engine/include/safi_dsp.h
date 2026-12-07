@@ -35,6 +35,12 @@ typedef enum safi_mode {
   SAFI_MODE_QDSP = 1
 } safi_mode;
 
+typedef enum safi_profile {
+  SAFI_PROFILE_BALANCED = 0,
+  SAFI_PROFILE_STRONG_MUSIC = 1,
+  SAFI_PROFILE_NATURAL = 2
+} safi_profile;
+
 /* Returns NULL on invalid format or allocation failure. */
 safi_dsp_t* safi_dsp_create(int32_t sample_rate, int32_t channels);
 
@@ -49,6 +55,12 @@ void safi_dsp_set_mode(safi_dsp_t* dsp, int32_t mode);
 
 /* Strength is clamped to [0, 1]. NULL-safe. */
 void safi_dsp_set_strength(safi_dsp_t* dsp, float strength);
+
+/* Separation profile; unknown values fall back to balanced. NULL-safe. */
+void safi_dsp_set_profile(safi_dsp_t* dsp, int32_t profile);
+
+/* Gain applied while no voice is present, clamped to [0.1, 1]. 1 = off. */
+void safi_dsp_set_ducking(safi_dsp_t* dsp, float depth);
 
 /*
  * Processes `frames` interleaved frames in place or out of place.
@@ -70,6 +82,13 @@ int32_t safi_dsp_hop_size(void);
 
 /* Diagnostics: 0 when the pinned KISS FFT round-trip passes. */
 int32_t safi_dsp_fft_selftest(void);
+
+/* Last-hop internals for CI diagnostics. */
+float safi_dsp_debug_presence(const safi_dsp_t* dsp);
+float safi_dsp_debug_makeup(const safi_dsp_t* dsp);
+float safi_dsp_debug_mask(const safi_dsp_t* dsp);
+float safi_dsp_debug_duck(const safi_dsp_t* dsp);
+float safi_dsp_debug_out_rms(const safi_dsp_t* dsp);
 
 #ifdef __cplusplus
 }

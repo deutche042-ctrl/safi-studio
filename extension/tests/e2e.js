@@ -7,7 +7,9 @@ window.__safiResult = undefined;
 
 function makeAnalyser(context) {
   const analyser = context.createAnalyser();
-  analyser.fftSize = 2048;
+  /* 0.68s window: covers a full 3Hz envelope cycle so RMS comparisons are
+     not biased by measuring different phases of the modulation. */
+  analyser.fftSize = 32768;
   analyser.smoothingTimeConstant = 0;
   return analyser;
 }
@@ -43,8 +45,22 @@ document.getElementById('start').addEventListener('click', async () => {
     const centerOsc = audioContext.createOscillator();
     centerOsc.type = 'sine';
     centerOsc.frequency.value = 440;
+    const centerHarmonic2 = audioContext.createOscillator();
+    centerHarmonic2.type = 'sine';
+    centerHarmonic2.frequency.value = 660;
+    const harmonicGain2 = audioContext.createGain();
+    harmonicGain2.gain.value = 0.4;
+    const centerHarmonic3 = audioContext.createOscillator();
+    centerHarmonic3.type = 'sine';
+    centerHarmonic3.frequency.value = 880;
+    const harmonicGain3 = audioContext.createGain();
+    harmonicGain3.gain.value = 0.5;
     const centerEnvelope = audioContext.createGain();
     centerEnvelope.gain.value = 0.35;
+    centerHarmonic2.connect(harmonicGain2);
+    centerHarmonic3.connect(harmonicGain3);
+    harmonicGain2.connect(centerEnvelope);
+    harmonicGain3.connect(centerEnvelope);
     const lfo = audioContext.createOscillator();
     lfo.frequency.value = 3;
     const lfoDepth = audioContext.createGain();
@@ -68,9 +84,11 @@ document.getElementById('start').addEventListener('click', async () => {
     inverter.connect(merger, 0, 1);
 
     centerOsc.start();
+    centerHarmonic2.start();
+    centerHarmonic3.start();
     sideOsc.start();
     lfo.start();
-    nodes.push(centerOsc, sideOsc, lfo);
+    nodes.push(centerOsc, centerHarmonic2, centerHarmonic3, sideOsc, lfo);
 
     pipeline = await createPipeline({
       audioContext,
@@ -87,9 +105,13 @@ document.getElementById('start').addEventListener('click', async () => {
     const splitter = audioContext.createChannelSplitter(2);
     const left = makeAnalyser(audioContext);
     const right = makeAnalyser(audioContext);
+    const centerIn = makeAnalyser(audioContext);
+    const nodeOut = makeAnalyser(audioContext);
     pipeline.node.connect(splitter);
+    pipeline.node.connect(nodeOut);
     splitter.connect(left, 0);
     splitter.connect(right, 1);
+    centerEnvelope.connect(centerIn);
 
     if (soakMode) {
       /* Long-running mode: keep the graph alive and expose live metrics. */
@@ -120,11 +142,18 @@ document.getElementById('start').addEventListener('click', async () => {
     }
     const midRms = Math.sqrt(midSum / l.data.length);
     const sideRms = Math.sqrt(sideSum / l.data.length);
+    const centerInRms = readRms(centerIn).rms;
+    const nodeRms = readRms(nodeOut).rms;
+    const midRatio = centerInRms > 1e-6 ? midRms / centerInRms : 0;
 
     window.__safiResult = {
-      ok: l.finite && r.finite && midRms > 0.05 && sideRms < 0.05,
+      ok: l.finite && r.finite && midRms > 0.05 && sideRms < 0.05 && midRatio > 0.5,
       midRms,
       sideRms,
+      centerInRms,
+      nodeRms,
+      midRatio,
+      debug: pipeline.debug(),
       peak: Math.max(l.peak, r.peak),
       finite: l.finite && r.finite,
       sampleRate: audioContext.sampleRate,

@@ -135,7 +135,11 @@ async function handleMessage(message) {
     return controller.onFault(message.code);
   }
   if (message.type === 'set') {
-    return controller.setStrength(message.strength);
+    return controller.setSettings({
+      strength: message.strength,
+      profile: message.profile,
+      ducking: message.ducking,
+    });
   }
   if (message.type === 'fullscreen') {
     return controller.onFullscreen(message.active);
