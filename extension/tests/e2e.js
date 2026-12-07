@@ -33,17 +33,20 @@ document.getElementById('start').addEventListener('click', async () => {
     const harmonicGain3 = audioContext.createGain();
     harmonicGain3.gain.value = 0.5;
     const centerEnvelope = audioContext.createGain();
-    centerEnvelope.gain.value = 0.35;
+    centerEnvelope.gain.value = 0.0;
+    /* Speech-like gate: 200 ms bursts with pauses, so the long-term median
+       (the music-bed estimate) stays low and speech is preserved. */
+    {
+      const start = audioContext.currentTime;
+      for (let t = 0; t < 16; t += 0.5) {
+        centerEnvelope.gain.setValueAtTime(0.6, start + t);
+        centerEnvelope.gain.setValueAtTime(0.0, start + t + 0.2);
+      }
+    }
     centerHarmonic2.connect(harmonicGain2);
     centerHarmonic3.connect(harmonicGain3);
     harmonicGain2.connect(centerEnvelope);
     harmonicGain3.connect(centerEnvelope);
-    const lfo = audioContext.createOscillator();
-    lfo.frequency.value = 3;
-    const lfoDepth = audioContext.createGain();
-    lfoDepth.gain.value = 0.35;
-    lfo.connect(lfoDepth);
-    lfoDepth.connect(centerEnvelope.gain);
     centerOsc.connect(centerEnvelope);
     centerEnvelope.connect(merger, 0, 0);
     centerEnvelope.connect(merger, 0, 1);
@@ -64,8 +67,7 @@ document.getElementById('start').addEventListener('click', async () => {
     centerHarmonic2.start();
     centerHarmonic3.start();
     sideOsc.start();
-    lfo.start();
-    nodes.push(centerOsc, centerHarmonic2, centerHarmonic3, sideOsc, lfo);
+    nodes.push(centerOsc, centerHarmonic2, centerHarmonic3, sideOsc);
 
     pipeline = await createPipeline({
       audioContext,
