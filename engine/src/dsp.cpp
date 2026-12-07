@@ -55,6 +55,8 @@ struct safi_dsp {
 
   float* in_hop = nullptr;
   int32_t in_fill = 0;
+  float* raw_hop = nullptr;
+  float* raw_hist = nullptr;
   float* out_queue = nullptr;
   int32_t out_head = 0;
   int32_t out_len = 0;
@@ -93,6 +95,8 @@ void release(safi_dsp* dsp) {
     return;
   }
   free_floats(dsp->in_hop);
+  free_floats(dsp->raw_hop);
+  free_floats(dsp->raw_hist);
   free_floats(dsp->out_queue);
   free_spectrum(dsp->spec_l);
   free_spectrum(dsp->spec_r);
@@ -115,6 +119,10 @@ void reset_state(safi_dsp* dsp) {
   dsp->stft.reset();
   std::memset(dsp->in_hop, 0,
               static_cast<size_t>(safi::kHopSize) * dsp->channels * sizeof(float));
+  std::memset(dsp->raw_hop, 0,
+              static_cast<size_t>(safi::kHopSize) * dsp->channels * sizeof(float));
+  std::memset(dsp->raw_hist, 0,
+              static_cast<size_t>(safi::kFftSize) * dsp->channels * sizeof(float));
   std::memset(dsp->out_queue, 0,
               static_cast<size_t>(kQueueFrames) * dsp->channels * sizeof(float));
   std::memset(dsp->frame_hist, 0,
@@ -142,6 +150,19 @@ void process_hop(safi_dsp* dsp) {
   const int bins = safi::kBins;
   const float sample_rate = static_cast<float>(dsp->sample_rate);
   const float hop_seconds = static_cast<float>(hops) / sample_rate;
+
+  /* Keep the unprocessed hop as the latency-aligned A/B reference. */
+  std::memcpy(dsp->raw_hop, dsp->in_hop,
+              static_cast<size_t>(hops) * channels * sizeof(float));
+  for (int c = 0; c < channels; ++c) {
+    float* history = dsp->raw_hist + c * safi::kFftSize;
+    std::memmove(history, history + hops,
+                 static_cast<size_t>(safi::kFftSize - hops) * sizeof(float));
+    float* tail = history + (safi::kFftSize - hops);
+    for (int i = 0; i < hops; ++i) {
+      tail[i] = dsp->raw_hop[i * channels + c];
+    }
+  }
 
   for (int i = 0; i < hops; ++i) {
     for (int c = 0; c < channels; ++c) {
@@ -322,7 +343,7 @@ void process_hop(safi_dsp* dsp) {
   for (int i = 0; i < hops; ++i) {
     const int slot = (dsp->out_head + dsp->out_len) & (kQueueFrames - 1);
     for (int c = 0; c < channels; ++c) {
-      const float dry = dsp->stft.dry_hop(c)[i];
+      const float dry = dsp->raw_hist[c * safi::kFftSize + i];
       const float wet = dsp->stft.hop_output(c)[i] * wet_gain;
       const float mixed = dry + dsp->strength * (wet - dry);
       dsp->out_queue[slot * channels + c] = safi::soft_clip(mixed);
@@ -403,6 +424,8 @@ safi_dsp_t* safi_dsp_create(int32_t sample_rate, int32_t channels) {
   }
 
   dsp->in_hop = alloc_floats(safi::kHopSize * channels);
+  dsp->raw_hop = alloc_floats(safi::kHopSize * channels);
+  dsp->raw_hist = alloc_floats(safi::kFftSize * channels);
   dsp->out_queue = alloc_floats(kQueueFrames * channels);
   dsp->spec_l = alloc_spectrum(safi::kBins);
   dsp->spec_r = alloc_spectrum(safi::kBins);
@@ -419,7 +442,8 @@ safi_dsp_t* safi_dsp_create(int32_t sample_rate, int32_t channels) {
   dsp->freq_median = alloc_floats(safi::kBins);
   dsp->band_gain = alloc_floats(safi::kBins);
 
-  if (dsp->in_hop == nullptr || dsp->out_queue == nullptr ||
+  if (dsp->in_hop == nullptr || dsp->raw_hop == nullptr ||
+      dsp->raw_hist == nullptr || dsp->out_queue == nullptr ||
       dsp->spec_l == nullptr || dsp->spec_r == nullptr ||
       dsp->spec_mid == nullptr || dsp->spec_side == nullptr ||
       dsp->mag_l == nullptr || dsp->mag_r == nullptr ||
