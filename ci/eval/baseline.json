@@ -1,16 +1,16 @@
 {
   "schema": 1,
-  "note": "Baseline of the pre-WP2 Q-DSP chain on the ci/eval corpus (engine v0.2.2). The quality job fails when an aggregate metric regresses beyond ci/eval/targets.json -> tol. Regenerate by copying the quality-report metrics.json aggregate after an intentional change.",
+  "note": "Baseline of the post-WP2 Q-DSP chain on the ci/eval corpus (engine main c324c35). The quality job fails when an aggregate metric regresses beyond ci/eval/targets.json -> tol. Regenerate by copying the quality-report metrics.json aggregate after an intentional change.",
   "aggregate": {
-    "music_suppression_db": 0.637,
-    "speech_delta_db": 2.27,
-    "speech_abs_delta_db": 2.27,
-    "speech_delta_spread": 3.543,
-    "hf_delta_db": -3.085,
-    "holes": 0.1514,
-    "clicks_per_s": 0,
-    "sdr_lite_db": 0.034,
-    "sir_lite_db": 3.113,
-    "sar_lite_db": 5.409
+    "music_suppression_db": 2.415,
+    "speech_delta_db": -0.656,
+    "speech_abs_delta_db": 0.701,
+    "speech_delta_spread": 1.579,
+    "hf_delta_db": 1.462,
+    "holes": 0.0068,
+    "clicks_per_s": 0.1206,
+    "sdr_lite_db": 1.085,
+    "sir_lite_db": 2.749,
+    "sar_lite_db": 8.608
   }
 }
