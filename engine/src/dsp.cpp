@@ -359,6 +359,8 @@ void process_hop(safi_dsp* dsp) {
   }
 
   float voice_energy = 0.0f;
+  float speech_in_energy = 0.0f;
+  float speech_out_energy = 0.0f;
   float mask_sum = 0.0f;
   for (int k = 0; k < bins; ++k) {
     const float hz =
@@ -366,6 +368,7 @@ void process_hop(safi_dsp* dsp) {
     const float harm = safi::hpss_mask(dsp->time_median[k], dsp->freq_median[k]);
     const float percussion = (1.0f - harm) * safi::percussive_weight(hz);
     const float gamma = safi::music_gamma(hz, dsp->music_scale);
+    const float gamma_side = safi::music_gamma(hz, dsp->music_scale * 1.15f);
     const float guard = dsp->mod_weight * dsp->mod_mask[k];
 
     /* Mid: Wiener suppression against the long-window music bed. Strong peaks
@@ -402,18 +405,25 @@ void process_hop(safi_dsp* dsp) {
     }
     dsp->mask_smooth[k] = smoothed;
 
+    /* Track clearly-kept (speech) energy and its output level for a makeup that
+       only ever boosts speech-like bins, never music bins. */
+    if (smoothed > 0.5f) {
+      speech_in_energy += mag * mag;
+      speech_out_energy += (smoothed * mag) * (smoothed * mag);
+    }
+
     /* Side: same Wiener suppression against the side band's own music bed. */
     const float side_mag = dsp->mag_side[k];
     const float bs = dsp->bg_side[k];
     float side_target = 1.0f;
     if (bs > safi::kEps) {
-      const float gbs = gamma * bs;
+      const float gbs = gamma_side * bs;
       side_target =
           (side_mag * side_mag) / (side_mag * side_mag + gbs * gbs + safi::kEps);
     }
     side_target *= (1.0f - 0.225f * percussion);
-    if (side_target < guard) {
-      side_target = guard;
+    if (side_target < 0.4f * guard) {
+      side_target = 0.4f * guard;
     }
     if (dsp->transient_hold > 0 && hz < 500.0f) {
       side_target *= 0.4f;
@@ -468,13 +478,22 @@ void process_hop(safi_dsp* dsp) {
   dsp->duck_gain =
       duck_coeff * dsp->duck_gain + (1.0f - duck_coeff) * duck_target;
 
-  /* No makeup: a broadband gain on the mid re-amplifies the music that the
-     mask just removed (verified on the corpus). */
+  /* Speech-selective makeup: restore the level of bins the mask clearly kept
+     (speech), without touching the suppressed music bins. */
+  float target_makeup = 1.0f;
+  if (speech_out_energy > 1e-9f) {
+    target_makeup = safi::clampf(
+        std::sqrt(speech_in_energy / speech_out_energy), 1.0f, 2.5f);
+  }
   const float makeup_coeff = safi::one_pole_coeff(hop_seconds, 0.30f);
-  dsp->makeup = makeup_coeff * dsp->makeup + (1.0f - makeup_coeff) * 1.0f;
+  dsp->makeup =
+      makeup_coeff * dsp->makeup + (1.0f - makeup_coeff) * target_makeup;
 
   for (int k = 0; k < bins; ++k) {
-    const float mid_gain = dsp->mask_smooth[k] * dsp->makeup;
+    float mid_gain = dsp->mask_smooth[k];
+    if (mid_gain > 0.5f) {
+      mid_gain *= dsp->makeup;
+    }
     float side_gain = dsp->mask_side[k] * dsp->side_scale;
     if (side_gain > 0.98f) {
       side_gain = 0.98f;
