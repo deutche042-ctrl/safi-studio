@@ -82,6 +82,38 @@ const controller = createController({
   },
 });
 
+/* Best-effort page hook: fullscreen is only a liveness probe, never a reason
+ * to stop capture. Injected through activeTab, no broad host permissions. */
+function installFullscreenHook(tabId) {
+  try {
+    chrome.scripting
+      .executeScript({
+        target: { tabId },
+        func: () => {
+          if (window.__safiFullscreenHook) {
+            return;
+          }
+          window.__safiFullscreenHook = true;
+          document.addEventListener(
+            'fullscreenchange',
+            () => {
+              chrome.runtime
+                .sendMessage({
+                  type: 'fullscreen',
+                  active: document.fullscreenElement !== null,
+                })
+                .catch(() => {});
+            },
+            true,
+          );
+        },
+      })
+      .catch(() => {});
+  } catch {
+    /* site may forbid injection; capture keeps working anyway. */
+  }
+}
+
 async function handleMessage(message) {
   if (!message || typeof message.type !== 'string') {
     return { ok: false, code: ERRORS.E_SCHEMA, state: controller.state };
@@ -90,13 +122,23 @@ async function handleMessage(message) {
     return controller.ping();
   }
   if (message.type === 'start') {
-    return controller.start(message);
+    const result = await controller.start(message);
+    if (result?.ok) {
+      installFullscreenHook(controller.tabId);
+    }
+    return result;
   }
   if (message.type === 'stop') {
     return controller.stop();
   }
   if (message.type === 'fault') {
     return controller.onFault(message.code);
+  }
+  if (message.type === 'set') {
+    return controller.setStrength(message.strength);
+  }
+  if (message.type === 'fullscreen') {
+    return controller.onFullscreen(message.active);
   }
   return { ok: false, code: ERRORS.E_SCHEMA, state: controller.state };
 }
@@ -126,6 +168,18 @@ chrome.tabs.onRemoved.addListener((closedTabId) => {
     return;
   }
   void controller.stop();
+});
+
+chrome.tabs.onUpdated.addListener((updatedTabId, changeInfo, tab) => {
+  if (updatedTabId !== controller.tabId || changeInfo.status !== 'complete') {
+    return;
+  }
+  void (async () => {
+    const navigation = await controller.onTabNavigated(tab?.url ?? '');
+    if (navigation.ok && controller.state !== 'idle') {
+      installFullscreenHook(updatedTabId);
+    }
+  })();
 });
 
 async function restore() {

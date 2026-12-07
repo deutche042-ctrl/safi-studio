@@ -101,3 +101,20 @@ button:disabled {
   font-size: 11px;
   line-height: 1.6;
 }
+
+.setting {
+  margin-top: 14px;
+}
+
+.setting label {
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.setting input[type="range"] {
+  width: 100%;
+  margin-top: 6px;
+  accent-color: var(--accent);
+}

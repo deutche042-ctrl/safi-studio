@@ -24,7 +24,16 @@ export function allocateSharedMemory(channels) {
     outSab: new SharedArrayBuffer(CAPACITY * channels * 4),
     idxSab: new SharedArrayBuffer(8 * 4),
     ctrlSab: new SharedArrayBuffer(4),
+    paramSab: new SharedArrayBuffer(16),
   };
+}
+
+export function clamp01(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) {
+    return 1.0;
+  }
+  return number < 0 ? 0 : number > 1 ? 1 : number;
 }
 
 export async function createPipeline({
@@ -32,6 +41,7 @@ export async function createPipeline({
   source,
   channels = 2,
   sampleRate,
+  strength = 1.0,
   workerUrl = 'dsp-worker.js',
   workletUrl = 'worklets/ring-buffer-worklet.js',
   onFault = () => {},
@@ -45,6 +55,15 @@ export async function createPipeline({
   const shared = allocateSharedMemory(channels);
   const idx = new Int32Array(shared.idxSab);
   const ctrl = new Int32Array(shared.ctrlSab);
+  const paramI32 = new Int32Array(shared.paramSab);
+  const strengthBits = new Float32Array(1);
+  const strengthInts = new Int32Array(strengthBits.buffer);
+
+  function writeStrength(value) {
+    strengthBits[0] = clamp01(value);
+    Atomics.store(paramI32, 0, strengthInts[0]);
+  }
+  writeStrength(strength);
 
   const worker = new Worker(workerUrl, { type: 'module' });
   const ready = new Promise((resolve, reject) => {
@@ -69,8 +88,10 @@ export async function createPipeline({
     outSab: shared.outSab,
     idxSab: shared.idxSab,
     ctrlSab: shared.ctrlSab,
+    paramSab: shared.paramSab,
     channels,
     sampleRate: sampleRate ?? audioContext.sampleRate,
+    strength: clamp01(strength),
   });
 
   try {
@@ -142,6 +163,10 @@ export async function createPipeline({
     },
     heartbeat() {
       return Atomics.load(idx, IDX.HEARTBEAT);
+    },
+    setStrength(value) {
+      writeStrength(value);
+      return clamp01(value);
     },
   };
 }

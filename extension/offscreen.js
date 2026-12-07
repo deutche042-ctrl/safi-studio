@@ -126,6 +126,7 @@ async function start(payload) {
       source: sourceNode,
       channels: 2,
       sampleRate: audioContext.sampleRate,
+      strength: payload.strength,
       onFault: (code) => failOpen(code ?? ERRORS.E_ENGINE),
     });
     if (audioContext.state === 'suspended') {
@@ -172,6 +173,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   if (payload.command === 'stop') {
     sendResponse(stop());
+    return false;
+  }
+  if (payload.command === 'set') {
+    const strength = pipeline ? pipeline.setStrength(payload.strength) : null;
+    sendResponse({ ok: true, strength });
     return false;
   }
   if (payload.command === 'ping') {

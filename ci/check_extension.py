@@ -15,7 +15,14 @@ ROOT = Path(__file__).resolve().parent.parent
 EXT = ROOT / "extension"
 MANIFEST = EXT / "manifest.json"
 
-ALLOWED_PERMISSIONS = {"tabCapture", "offscreen", "storage", "activeTab", "tabs"}
+ALLOWED_PERMISSIONS = {
+    "tabCapture",
+    "offscreen",
+    "storage",
+    "activeTab",
+    "tabs",
+    "scripting",
+}
 REQUIRED_FILES = [
     "background.js",
     "offscreen.html",
