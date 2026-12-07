@@ -160,7 +160,7 @@ inline float music_weight(float hz, float scale) noexcept {
 inline float music_gamma(float hz, float scale) noexcept {
   constexpr float kPoints[8] = {0.0f,    120.0f, 500.0f,  2000.0f,
                                 6000.0f, 9000.0f, 12000.0f, 24000.0f};
-  constexpr float kGamma[8] = {3.5f, 3.3f, 3.0f, 2.5f, 2.2f, 2.0f, 1.8f, 1.6f};
+  constexpr float kGamma[8] = {3.5f, 3.3f, 2.8f, 2.2f, 2.0f, 1.9f, 1.7f, 1.5f};
   float value = kGamma[7];
   if (hz <= kPoints[0]) {
     value = kGamma[0];
