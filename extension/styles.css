@@ -204,7 +204,7 @@ body {
 }
 
 .meter-value {
-  color: var(--teal);
+  color: var(--ink);
   font-weight: 800;
 }
 
