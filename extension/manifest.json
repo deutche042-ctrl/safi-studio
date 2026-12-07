@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "Safi Studio",
+  "version": "0.1.0",
+  "description": "Local-only speech/music separation for Chrome/Edge tabs. No network, no telemetry.",
+  "minimum_chrome_version": "116",
+  "permissions": ["tabCapture", "offscreen", "storage", "activeTab", "tabs"],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Safi Studio"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "cross_origin_embedder_policy": {
+    "value": "require-corp"
+  },
+  "cross_origin_opener_policy": {
+    "value": "same-origin"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  }
+}

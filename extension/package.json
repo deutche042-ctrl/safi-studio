@@ -1,0 +1,6 @@
+{
+  "name": "safi-studio-extension",
+  "private": true,
+  "type": "module",
+  "description": "MV3 shell for the Safi Studio Q-DSP engine."
+}
