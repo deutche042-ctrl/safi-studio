@@ -187,6 +187,89 @@ body {
   color: #fff;
 }
 
+.mode-desc {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.meter-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 14px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.meter-value {
+  color: var(--ink);
+  font-weight: 800;
+}
+
+.meter-track {
+  height: 8px;
+  margin-top: 6px;
+  border: 1.5px solid var(--ink);
+  border-radius: var(--pill);
+  overflow: hidden;
+  background: #fff;
+}
+
+.meter-fill {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--teal);
+  transition: width 0.35s ease;
+}
+
+.ab-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.ab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border: 1.5px solid var(--ink);
+  border-radius: var(--pill);
+  background: var(--paper);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.ab-btn[aria-pressed="true"] {
+  background: var(--ink);
+  color: #fff;
+}
+
+.ab-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--teal);
+}
+
+.ab-btn[aria-pressed="true"] .ab-dot {
+  background: var(--amber);
+}
+
+.ab-hint {
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
 .strength-row {
   display: flex;
   justify-content: space-between;
