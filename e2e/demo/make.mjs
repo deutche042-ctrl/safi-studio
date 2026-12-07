@@ -21,11 +21,16 @@ mkdirSync(outDir, { recursive: true });
 const DEMO_CASE = 'speech_with_full_music';
 
 function ff(args) {
-  const result = spawnSync('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', ...args], {
-    stdio: 'inherit',
-  });
-  if (result.status !== 0) {
-    throw new Error('ffmpeg failed: ' + args.join(' '));
+  const result = spawnSync(
+    'ffmpeg',
+    ['-y', '-hide_banner', '-nostdin', '-loglevel', 'error', ...args],
+    { stdio: 'inherit', timeout: 180000 },
+  );
+  if (result.error) {
+    throw new Error('ffmpeg spawn failed: ' + result.error.message);
+  }
+  if (result.signal || result.status !== 0) {
+    throw new Error('ffmpeg failed (' + (result.signal ?? result.status) + '): ' + args.join(' '));
   }
 }
 
