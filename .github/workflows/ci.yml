@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Tag to publish as a GitHub Release (empty = build only)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -114,6 +119,47 @@ jobs:
             build-wasm/safi_dsp.wasm
           if-no-files-found: error
 
+  e2e:
+    name: e2e
+    needs: wasm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "20"
+
+      - name: Download WASM artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: safi-dsp-wasm
+          path: build-wasm
+
+      - name: Stage engine in the extension
+        run: |
+          mkdir -p extension/engine
+          cp build-wasm/safi_dsp.mjs build-wasm/safi_dsp.wasm extension/engine/
+
+      - name: Install harness deps
+        working-directory: e2e
+        run: npm install --no-audit --no-fund
+
+      - name: Install Chromium and xvfb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb
+          cd e2e && npx playwright install --with-deps chromium
+
+      - name: Run extension pipeline E2E
+        working-directory: e2e
+        run: xvfb-run -a node run.mjs
+
   bench:
     name: bench
     runs-on: ubuntu-24.04
@@ -177,6 +223,72 @@ jobs:
 
       - name: Static policy gate
         run: python3 ci/check_extension.py
+
+  package:
+    name: package
+    needs: [wasm, extension]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Download WASM artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: safi-dsp-wasm
+          path: build-wasm
+
+      - name: Build extension zip
+        run: |
+          mkdir -p dist/stage
+          rm -rf dist/stage/safi-studio-extension
+          cp -r extension dist/stage/safi-studio-extension
+          mkdir -p dist/stage/safi-studio-extension/engine
+          cp build-wasm/safi_dsp.mjs build-wasm/safi_dsp.wasm \
+            dist/stage/safi-studio-extension/engine/
+          (cd dist/stage && zip -qr ../safi-studio-extension.zip safi-studio-extension)
+          (cd dist && sha256sum safi-studio-extension.zip \
+            > safi-studio-extension.zip.sha256)
+          ls -lh dist
+
+      - name: Upload extension package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: safi-studio-extension
+          path: |
+            dist/safi-studio-extension.zip
+            dist/safi-studio-extension.zip.sha256
+          if-no-files-found: error
+
+  release:
+    name: release
+    if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
+    needs: [package, e2e]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: safi-studio-extension
+          path: dist
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh release create "$TAG" \
+            dist/safi-studio-extension.zip \
+            dist/safi-studio-extension.zip.sha256 \
+            --repo "$REPO" \
+            --title "Safi Studio $TAG" \
+            --notes "Load unpacked: unzip, chrome://extensions, Developer mode, Load unpacked, select safi-studio-extension. Local-only; no network or telemetry. T1 Q-DSP (no model)."
 
   license:
     name: license
