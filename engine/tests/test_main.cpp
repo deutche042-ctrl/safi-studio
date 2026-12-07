@@ -638,7 +638,7 @@ void test_nonfinite_setters() {
   }
   safi_dsp_set_mode(dsp, SAFI_MODE_QDSP);
   safi_dsp_set_ducking(dsp, std::numeric_limits<float>::quiet_NaN());
-  safi_dsp_set_strength(dsp, std::numeric_limits<float>::infinity());
+  safi_dsp_set_strength(dsp, std::numeric_limits<float>::quiet_NaN());
   safi_dsp_set_profile(dsp, 99);
 
   std::vector<float> input(4096 * 2, 0.3f);

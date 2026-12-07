@@ -119,10 +119,21 @@ document.getElementById('start').addEventListener('click', async () => {
     const finite =
       Boolean(meters) &&
       [midRms, sideRms, centerInRms, peak].every((value) => Number.isFinite(value));
+    /* Input is the current quantum while mid output is delayed by the engine
+       latency (~1024 frames). Over 1s windows this is a loudness proxy, not a
+       sample-aligned transfer ratio. */
     const midRatio = centerInRms > 1e-6 ? midRms / centerInRms : 0;
+    const fault = window.__safiFault ?? null;
+    const stats = pipeline.stats();
 
     window.__safiResult = {
-      ok: finite && midRms > 0.05 && sideRms < 0.05 && midRatio > 0.5,
+      ok:
+        finite &&
+        fault === null &&
+        stats.fault === 0 &&
+        midRms > 0.05 &&
+        sideRms < 0.05 &&
+        midRatio > 0.5,
       midRms,
       sideRms,
       centerInRms,
@@ -132,8 +143,8 @@ document.getElementById('start').addEventListener('click', async () => {
       finite,
       sampleRate: audioContext.sampleRate,
       crossOriginIsolated: globalThis.crossOriginIsolated === true,
-      stats: pipeline.stats(),
-      fault: window.__safiFault ?? null,
+      stats,
+      fault,
     };
   } catch (error) {
     window.__safiResult = {
