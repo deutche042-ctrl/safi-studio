@@ -7,7 +7,9 @@ window.__safiResult = undefined;
 
 function makeAnalyser(context) {
   const analyser = context.createAnalyser();
-  analyser.fftSize = 2048;
+  /* 0.68s window: covers a full 3Hz envelope cycle so RMS comparisons are
+     not biased by measuring different phases of the modulation. */
+  analyser.fftSize = 32768;
   analyser.smoothingTimeConstant = 0;
   return analyser;
 }
