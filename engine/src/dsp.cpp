@@ -359,6 +359,7 @@ void process_hop(safi_dsp* dsp) {
   }
 
   float voice_energy = 0.0f;
+  float speech_in_energy = 0.0f;
   float mask_sum = 0.0f;
   for (int k = 0; k < bins; ++k) {
     const float hz =
@@ -379,6 +380,7 @@ void process_hop(safi_dsp* dsp) {
     }
     float musicmask = stationary > percussion ? stationary : percussion;
     musicmask *= protect;
+    speech_in_energy += mag * mag * (1.0f - musicmask);
     float target = 1.0f - w * musicmask;
     if (target < dsp->gate_floor) {
       target = dsp->gate_floor;
@@ -409,7 +411,7 @@ void process_hop(safi_dsp* dsp) {
     if (side_percussion > side_music) {
       side_music = side_percussion;
     }
-    float side_target = 1.0f - (w * 0.85f) * side_music;
+    float side_target = 1.0f - w * side_music;
     if (side_target < dsp->gate_floor) {
       side_target = dsp->gate_floor;
     }
@@ -469,9 +471,12 @@ void process_hop(safi_dsp* dsp) {
     speech_out_energy += voice * voice;
   }
   float target_makeup = 1.0f;
-  if (presence > 0.1f && speech_out_energy > 1e-9f) {
+  if (presence > 0.05f && speech_in_energy > 1e-9f &&
+      speech_out_energy > 1e-9f) {
+    /* Restore only the speech-like part of the mid, so the music mask is not
+       partially undone by loudness matching. */
     target_makeup = safi::clampf(
-        std::sqrt(mid_energy / speech_out_energy), 1.0f, 3.0f);
+        std::sqrt(speech_in_energy / speech_out_energy), 1.0f, 2.5f);
   }
   const float makeup_coeff = safi::one_pole_coeff(hop_seconds, 0.30f);
   dsp->makeup =
