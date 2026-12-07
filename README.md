@@ -10,6 +10,19 @@
 Chrome/Edge، بهدف **أعلى جودة ممكنة تحت سقف 500MB رام**، مع موديلات
 اختيارية صغيرة فقط عند الحاجة.
 
+## شاهد (ديمو)
+
+[![قبل/بعد](https://github.com/deutche042-ctrl/safi-studio/releases/latest/download/demo-before-after.gif)](https://github.com/deutche042-ctrl/safi-studio/releases/latest/download/demo-before-after.mp4)
+
+| الفيديو | الوصف |
+|---|---|
+| [demo-before-after.mp4](https://github.com/deutche042-ctrl/safi-studio/releases/latest/download/demo-before-after.mp4) | قبل/بعد على صوت فيه كلام + موسيقى (ناتج المحرك الحقيقي). |
+| [demo-ui.mp4](https://github.com/deutche042-ctrl/safi-studio/releases/latest/download/demo-ui.mp4) | جولة في الواجهة والإعدادات. |
+| [promo.mp4](https://github.com/deutche042-ctrl/safi-studio/releases/latest/download/promo.mp4) | إعلان قصير بالعربي. |
+
+> الفيديوهات تُبنى تلقائيًا على GitHub Actions (فحص `demo`) من ناتج فحص `quality`
+> الحقيقي، وتُرفَق مع الـRelease.
+
 ## القواعد الثابتة
 
 1. **سقف الرام: 500MB** لكل الطبقات والموديلات. أي شيء فوق ذلك خارج النطاق.

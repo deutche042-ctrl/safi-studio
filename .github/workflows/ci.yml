@@ -412,6 +412,66 @@ jobs:
             ci/eval/out/**/spectrogram.png
           if-no-files-found: warn
 
+  demo:
+    name: demo
+    needs: [wasm, quality]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "20"
+
+      - name: Download WASM artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: safi-dsp-wasm
+          path: build-wasm
+
+      - name: Download quality report (dry/wet audio)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: quality-report
+          path: ci/eval/out
+
+      - name: Stage engine in the extension
+        run: |
+          mkdir -p extension/engine
+          cp build-wasm/safi_dsp.mjs build-wasm/safi_dsp.wasm extension/engine/
+
+      - name: Install harness deps
+        working-directory: e2e
+        run: npm install --no-audit --no-fund
+
+      - name: Install Chromium, xvfb, ffmpeg and Arabic fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb ffmpeg fonts-noto-core
+          cd e2e && npx playwright install --with-deps chromium
+
+      - name: Build promo videos
+        working-directory: e2e
+        run: xvfb-run -a node demo/make.mjs
+
+      - name: Upload promo videos
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: promo-videos
+          path: |
+            e2e/out/demo-before-after.mp4
+            e2e/out/demo-ui.mp4
+            e2e/out/promo.mp4
+            e2e/out/demo-before-after.gif
+            e2e/out/promo.gif
+          if-no-files-found: warn
+
   extension:
     name: extension
     runs-on: ubuntu-24.04
@@ -481,7 +541,7 @@ jobs:
   release:
     name: release
     if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
-    needs: [package, e2e]
+    needs: [package, e2e, demo]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -492,6 +552,12 @@ jobs:
           name: safi-studio-extension
           path: dist
 
+      - name: Download promo videos
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: promo-videos
+          path: dist/promo
+
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -501,6 +567,11 @@ jobs:
           gh release create "$TAG" \
             dist/safi-studio-extension.zip \
             dist/safi-studio-extension.zip.sha256 \
+            dist/promo/demo-before-after.mp4 \
+            dist/promo/demo-ui.mp4 \
+            dist/promo/promo.mp4 \
+            dist/promo/demo-before-after.gif \
+            dist/promo/promo.gif \
             --repo "$REPO" \
             --title "Safi Studio $TAG" \
             --notes "Load unpacked: unzip, chrome://extensions, Developer mode, Load unpacked, select safi-studio-extension. Local-only; no network or telemetry. T1 Q-DSP (no model)."
