@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Safi Studio</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="card">
+      <header>
+        <h1>Safi Studio</h1>
+        <p class="tagline">فصل الكلام عن الموسيقى — محلي بالكامل</p>
+      </header>
+
+      <section class="status" aria-live="polite">
+        <span id="dot" class="dot" data-state="idle"></span>
+        <span id="status">جاهز</span>
+      </section>
+
+      <section class="actions">
+        <button id="start" type="button" class="primary">تشغيل</button>
+        <button id="stop" type="button" class="secondary" disabled>إيقاف</button>
+      </section>
+
+      <p id="detail" class="detail">لا شبكة، لا تيليمتري. أي فشل يعيد الصوت الأصلي.</p>
+    </main>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>
