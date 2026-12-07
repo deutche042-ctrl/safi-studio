@@ -145,5 +145,14 @@
   },
   "langAuto": {
     "message": "Auto"
+  },
+  "profileGroup": {
+    "message": "Profile"
+  },
+  "duckingGroup": {
+    "message": "Ducking"
+  },
+  "languageGroup": {
+    "message": "Language"
   }
 }

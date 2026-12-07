@@ -205,6 +205,8 @@ jobs:
           path: |
             e2e/popup.png
             e2e/popup-ar.png
+            e2e/settings.png
+            e2e/settings-ar.png
           if-no-files-found: error
 
   soak:

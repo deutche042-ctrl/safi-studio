@@ -88,6 +88,7 @@ float safi_dsp_debug_presence(const safi_dsp_t* dsp);
 float safi_dsp_debug_makeup(const safi_dsp_t* dsp);
 float safi_dsp_debug_mask(const safi_dsp_t* dsp);
 float safi_dsp_debug_duck(const safi_dsp_t* dsp);
+/* Pre-mix synthesis RMS (before ducking, wet gain, strength and limiter). */
 float safi_dsp_debug_out_rms(const safi_dsp_t* dsp);
 
 #ifdef __cplusplus

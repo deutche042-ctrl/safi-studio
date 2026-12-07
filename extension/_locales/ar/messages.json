@@ -145,5 +145,14 @@
   },
   "langAuto": {
     "message": "تلقائي"
+  },
+  "profileGroup": {
+    "message": "وضع الفصل"
+  },
+  "duckingGroup": {
+    "message": "خفض الموسيقى"
+  },
+  "languageGroup": {
+    "message": "اللغة"
   }
 }

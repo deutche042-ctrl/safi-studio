@@ -360,16 +360,19 @@ function applySettingsToUi() {
   strengthValue.textContent = `${Math.round(settings.strength * 100)}%`;
 
   for (const button of profileButtons) {
-    button.classList.toggle('active', Number(button.dataset.profile) === settings.profile);
+    const active = Number(button.dataset.profile) === settings.profile;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', active ? 'true' : 'false');
   }
   for (const button of duckingSeg.querySelectorAll('button')) {
-    button.classList.toggle(
-      'active',
-      Math.abs(Number(button.dataset.ducking) - settings.ducking) < 0.01,
-    );
+    const active = Math.abs(Number(button.dataset.ducking) - settings.ducking) < 0.01;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', active ? 'true' : 'false');
   }
   for (const button of languageSeg.querySelectorAll('button')) {
-    button.classList.toggle('active', button.dataset.lang === settings.language);
+    const active = button.dataset.lang === settings.language;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', active ? 'true' : 'false');
   }
   animationToggle.setAttribute('aria-checked', settings.animation ? 'true' : 'false');
   if (!settings.animation) {

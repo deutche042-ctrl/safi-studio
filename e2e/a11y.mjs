@@ -4,15 +4,21 @@ import { resolve } from 'node:path';
 const extension = resolve('..', 'extension');
 const failures = [];
 
-async function runLocale(locale, screenshot) {
+async function runCase({
+  lang,
+  browserLang,
+  mainShot,
+  settingsShot,
+  expectedPower,
+}) {
   const context = await chromium.launchPersistentContext('', {
     headless: false,
-    viewport: { width: 380, height: 560 },
+    viewport: { width: 380, height: 620 },
     args: [
       `--disable-extensions-except=${extension}`,
       `--load-extension=${extension}`,
       '--no-sandbox',
-      `--lang=${locale}`,
+      `--lang=${browserLang}`,
     ],
   });
 
@@ -27,16 +33,23 @@ async function runLocale(locale, screenshot) {
     page.on('pageerror', (error) => errors.push(String(error)));
 
     await page.goto(`chrome-extension://${extensionId}/popup.html`);
-    await page.waitForSelector('#powerBtn');
-    if (locale.startsWith('en')) {
-      await page.evaluate(() => chrome.storage.local.set({ language: 'en' }));
-      await page.reload();
-      await page.waitForSelector('#powerBtn');
-    }
+    /* Storage selection deliberately differs from the browser locale, so the
+       test proves the explicit language setting overrides the browser. */
+    await page.evaluate(
+      (language) => chrome.storage.local.set({ language }),
+      lang,
+    );
+    await page.reload();
     await page.waitForFunction(() => window.__safiReady === true, null, {
       timeout: 15000,
     });
-    await page.screenshot({ path: screenshot });
+
+    const powerText = (await page.textContent('#powerLabel')).trim();
+    await page.screenshot({ path: mainShot });
+
+    await page.click('#settingsBtn');
+    await page.waitForSelector('#settingsOverlay:not([hidden])');
+    await page.screenshot({ path: settingsShot });
 
     await page.evaluate(
       () =>
@@ -67,26 +80,54 @@ async function runLocale(locale, screenshot) {
     const blocking = report.violations.filter(
       (violation) => violation.impact === 'serious' || violation.impact === 'critical',
     );
-    const expected = locale.startsWith('ar')
-      ? { lang: 'ar', dir: 'rtl' }
-      : { lang: 'en', dir: 'ltr' };
-    const localeOk = report.lang === expected.lang && report.dir === expected.dir;
+    const expectedDir = lang === 'ar' ? 'rtl' : 'ltr';
+    const localeOk = report.lang === lang && report.dir === expectedDir;
+    const textOk = powerText === expectedPower;
+
     console.log(
-      JSON.stringify({ locale, expected, report, blocking, localeOk, errors }, null, 2),
+      JSON.stringify(
+        {
+          lang,
+          browserLang,
+          expectedPower,
+          powerText,
+          localeOk,
+          textOk,
+          report,
+          blocking,
+          errors,
+        },
+        null,
+        2,
+      ),
     );
-    if (blocking.length > 0 || errors.length > 0 || !localeOk) {
-      failures.push(locale);
+
+    if (blocking.length > 0 || errors.length > 0 || !localeOk || !textOk) {
+      failures.push(lang);
     }
   } catch (error) {
     console.error(error);
-    failures.push(locale);
+    failures.push(lang);
   } finally {
     await context.close();
   }
 }
 
-await runLocale('ar', 'popup-ar.png');
-await runLocale('en-US', 'popup.png');
+await runCase({
+  lang: 'ar',
+  browserLang: 'en-US',
+  mainShot: 'popup-ar.png',
+  settingsShot: 'settings-ar.png',
+  expectedPower: 'تشغيل',
+});
+
+await runCase({
+  lang: 'en',
+  browserLang: 'ar',
+  mainShot: 'popup.png',
+  settingsShot: 'settings.png',
+  expectedPower: 'Start',
+});
 
 if (failures.length > 0) {
   console.error(`axe failed: ${failures.join(', ')}`);

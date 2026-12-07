@@ -117,6 +117,7 @@ def check_locales() -> None:
 
     popup = (EXT / "popup.html").read_text(encoding="utf-8")
     used = set(re.findall(r'data-i18n="([^"]+)"', popup))
+    used |= set(re.findall(r'data-i18n-aria-label="([^"]+)"', popup))
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     default_locale = manifest.get("default_locale", "ar")
     missing = used - locale_keys.get(default_locale, set())
