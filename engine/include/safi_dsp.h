@@ -64,8 +64,8 @@ void safi_dsp_set_ducking(safi_dsp_t* dsp, float depth);
 
 /*
  * Music-preservation amount, clamped to [0, 1]. 0 keeps the legacy
- * suppress-everything behavior; 1 keeps detected music at full level while
- * speech is still enhanced when present. NULL-safe.
+ * suppress-everything behavior; 1 keeps detected music near full level
+ * (bounded to about -6 dB while speech is present). NULL-safe.
  */
 void safi_dsp_set_music_preserve(safi_dsp_t* dsp, float amount);
 

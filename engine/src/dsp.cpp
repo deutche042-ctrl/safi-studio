@@ -102,9 +102,10 @@ struct safi_dsp {
   int32_t gate_hold = 0;
   int32_t bg_pos = 0;
   int32_t bg_count = 0;
-  int32_t bg_hop = 0;
+  uint32_t bg_hop = 0;
   float smooth_up = 0.0f;
   float smooth_down = 0.0f;
+  float music_coeff = 0.0f;
   int32_t transient_hold = 0;
   int32_t silence_hops = 0;
   float duck_gain = 1.0f;
@@ -359,16 +360,21 @@ void process_hop(safi_dsp* dsp) {
   const float presence = modulation_energy / frame_energy;
   const float mid_rms =
       std::sqrt(mid_energy / static_cast<float>(safi::kFftSize));
-  dsp->music_prob = safi::music_probability(
+  const float harmonic_ratio = harmonic_energy / frame_energy;
+  const float music_target = safi::music_probability(
       presence, bed_energy / frame_energy, low_energy / frame_energy,
-      side_energy / frame_energy, harmonic_energy / frame_energy);
+      side_energy / (mid_energy + side_energy + safi::kEps), harmonic_ratio);
+  dsp->music_prob = dsp->music_coeff * dsp->music_prob +
+                    (1.0f - dsp->music_coeff) * music_target;
   dsp->debug_presence = presence;
 
   /* Speech gate with hangover: suppression may only act while speech is
      actually present. Strong modulation always counts; weak evidence needs
      the music detector not to be confident. */
-  const bool strong_speech = presence > 0.25f;
-  const bool weak_speech = presence > 0.12f;
+  const bool strong_speech =
+      presence > 0.25f && harmonic_ratio > 0.30f && dsp->music_prob < 0.92f;
+  const bool weak_speech =
+      presence > 0.12f && harmonic_ratio > 0.20f && dsp->music_prob < 0.70f;
   const bool speech_now =
       mid_rms > 0.001f &&
       (strong_speech || (weak_speech && dsp->music_prob < 0.70f));
@@ -434,6 +440,8 @@ void process_hop(safi_dsp* dsp) {
   const float gate = dsp->speech_gate;
   const float music = dsp->music_prob;
   const float preserve_lift = preserve * music * (1.0f - 0.70f * gate);
+  const float music_floor =
+      preserve * safi::clampf((music - 0.30f) / 0.70f, 0.0f, 1.0f) * 0.5f;
 
   float voice_energy = 0.0f;
   float speech_in_energy = 0.0f;
@@ -474,11 +482,8 @@ void process_hop(safi_dsp* dsp) {
       target = dsp->gate_floor;
     }
     target += preserve_lift * (1.0f - target);
-    if (preserve > 0.0f && music > 0.5f) {
-      const float music_floor = preserve * music * 0.5f;
-      if (target < music_floor) {
-        target = music_floor;
-      }
+    if (target < music_floor) {
+      target = music_floor;
     }
     float smoothed = dsp->mask_smooth[k];
     if (target > smoothed) {
@@ -494,7 +499,8 @@ void process_hop(safi_dsp* dsp) {
 
     /* Track clearly-kept (speech) energy and its output level for a makeup that
        only ever boosts speech-like bins, never music bins. */
-    if ((preserve <= 0.0f || gate > 0.5f) && smoothed > 0.5f) {
+    if ((preserve <= 0.0f || (gate > 0.5f && music < 0.5f)) &&
+        smoothed > 0.5f) {
       speech_in_energy += mag * mag;
       speech_out_energy += (smoothed * mag) * (smoothed * mag);
     }
@@ -522,11 +528,8 @@ void process_hop(safi_dsp* dsp) {
       side_target = dsp->gate_floor;
     }
     side_target += preserve_lift * (1.0f - side_target);
-    if (preserve > 0.0f && music > 0.5f) {
-      const float music_floor = preserve * music * 0.5f;
-      if (side_target < music_floor) {
-        side_target = music_floor;
-      }
+    if (side_target < music_floor) {
+      side_target = music_floor;
     }
     float side_smoothed = dsp->mask_side[k];
     if (side_target > side_smoothed) {
@@ -622,7 +625,7 @@ void process_hop(safi_dsp* dsp) {
         std::sqrt(out_sum / static_cast<float>(hops));
   }
 
-  const float wet_gain = dsp->duck_gain * 1.0f;
+  const float wet_gain = dsp->duck_gain;
   for (int i = 0; i < hops; ++i) {
     const int slot = (dsp->out_head + dsp->out_len) & (kQueueFrames - 1);
     for (int c = 0; c < channels; ++c) {
@@ -752,6 +755,7 @@ safi_dsp_t* safi_dsp_create(int32_t sample_rate, int32_t channels) {
       static_cast<float>(safi::kHopSize) / static_cast<float>(sample_rate);
   dsp->smooth_up = safi::one_pole_coeff(hop_seconds, 0.012f);
   dsp->smooth_down = safi::one_pole_coeff(hop_seconds, 0.180f);
+  dsp->music_coeff = safi::one_pole_coeff(hop_seconds, 0.080f);
   dsp->dc_coeff = safi::dc_blocker_coeff(static_cast<float>(sample_rate), 90.0f);
 
   reset_state(dsp);

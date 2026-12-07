@@ -37,7 +37,8 @@ mod._safi_dsp_set_profile(dsp, 2);
 mod._safi_dsp_set_ducking(dsp, 1.0);
 mod._safi_dsp_set_music_preserve(dsp, 0.5);
 check(Number.isFinite(mod._safi_dsp_debug_makeup(dsp)), 'debug getters exported');
-check(Number.isFinite(mod._safi_dsp_debug_music(dsp)), 'music debug getter exported');
+const debugMusic = mod._safi_dsp_debug_music(dsp);
+check(debugMusic >= 0 && debugMusic <= 1, 'music debug getter is bounded');
 check(mod._safi_dsp_latency_frames(dsp) === 1024, 'latency is 1024 frames');
 
 const frames = 512;

@@ -719,8 +719,9 @@ void test_music_preserve() {
   std::vector<float> buffer(input.begin(), input.begin() + 4096 * 2);
   std::vector<float> out(4096 * 2, 0.0f);
   safi_dsp_process(dsp, buffer.data(), out.data(), 4096);
-  check(std::isfinite(safi_dsp_debug_music(dsp)),
-        "music debug value is finite");
+  const float debug_music = safi_dsp_debug_music(dsp);
+  check(debug_music >= 0.0f && debug_music <= 1.0f,
+        "music debug value is bounded");
   safi_dsp_reset(dsp);
   std::vector<float> silence(4096 * 2, 0.0f);
   std::vector<float> after(4096 * 2, 1.0f);
@@ -780,6 +781,7 @@ void test_nonfinite_setters() {
   }
   safi_dsp_set_mode(dsp, SAFI_MODE_QDSP);
   safi_dsp_set_ducking(dsp, std::numeric_limits<float>::quiet_NaN());
+  safi_dsp_set_music_preserve(dsp, std::numeric_limits<float>::quiet_NaN());
   safi_dsp_set_strength(dsp, std::numeric_limits<float>::quiet_NaN());
   safi_dsp_set_profile(dsp, 99);
 
