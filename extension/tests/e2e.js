@@ -104,7 +104,9 @@ document.getElementById('start').addEventListener('click', async () => {
     const left = makeAnalyser(audioContext);
     const right = makeAnalyser(audioContext);
     const centerIn = makeAnalyser(audioContext);
+    const nodeOut = makeAnalyser(audioContext);
     pipeline.node.connect(splitter);
+    pipeline.node.connect(nodeOut);
     splitter.connect(left, 0);
     splitter.connect(right, 1);
     centerEnvelope.connect(centerIn);
@@ -139,6 +141,7 @@ document.getElementById('start').addEventListener('click', async () => {
     const midRms = Math.sqrt(midSum / l.data.length);
     const sideRms = Math.sqrt(sideSum / l.data.length);
     const centerInRms = readRms(centerIn).rms;
+    const nodeRms = readRms(nodeOut).rms;
     const midRatio = centerInRms > 1e-6 ? midRms / centerInRms : 0;
 
     window.__safiResult = {
@@ -146,6 +149,7 @@ document.getElementById('start').addEventListener('click', async () => {
       midRms,
       sideRms,
       centerInRms,
+      nodeRms,
       midRatio,
       debug: pipeline.debug(),
       peak: Math.max(l.peak, r.peak),

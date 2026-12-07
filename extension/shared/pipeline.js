@@ -12,6 +12,7 @@ export const IDX = Object.freeze({
   OVERFLOW: 5,
   FAULT: 6,
   HEARTBEAT: 7,
+  UNDERRUN: 8,
 });
 
 export function sharedMemoryAvailable() {
@@ -22,7 +23,7 @@ export function allocateSharedMemory(channels) {
   return {
     inSab: new SharedArrayBuffer(CAPACITY * channels * 4),
     outSab: new SharedArrayBuffer(CAPACITY * channels * 4),
-    idxSab: new SharedArrayBuffer(8 * 4),
+    idxSab: new SharedArrayBuffer(12 * 4),
     ctrlSab: new SharedArrayBuffer(4),
     paramSab: new SharedArrayBuffer(32),
   };
@@ -172,6 +173,7 @@ export async function createPipeline({
       return {
         overflow: Atomics.load(idx, IDX.OVERFLOW),
         fault: Atomics.load(idx, IDX.FAULT),
+        underruns: Atomics.load(idx, IDX.UNDERRUN),
       };
     },
     heartbeat() {

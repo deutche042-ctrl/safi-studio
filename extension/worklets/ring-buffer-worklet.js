@@ -8,6 +8,7 @@ const IDX_OUT_WRITE = 2;
 const IDX_OUT_READ = 3;
 const IDX_RUNNING = 4;
 const IDX_OVERFLOW = 5;
+const IDX_UNDERRUN = 8;
 
 class SafiRingProcessor extends AudioWorkletProcessor {
   constructor(options) {
@@ -79,6 +80,7 @@ class SafiRingProcessor extends AudioWorkletProcessor {
         output[c].fill(this.last[c]);
       }
       this.underruns += 1;
+      Atomics.add(this.idx, IDX_UNDERRUN, 1);
       if (this.underruns === 50 && !this.faulted) {
         this.faulted = true;
         this.port.postMessage({ type: 'fault', code: 'E_UNDERRUN' });
