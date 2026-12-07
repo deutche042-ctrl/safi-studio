@@ -384,6 +384,12 @@ void process_hop(safi_dsp* dsp) {
     musicmask *= protect;
     speech_in_energy += mag * mag * (1.0f - musicmask);
     float target = 1.0f - w * musicmask;
+    if (dsp->transient_hold > 0 && hz < 500.0f) {
+      /* Kick/bass attacks are low, tonal and transient: neither the long
+         median nor HPSS percussion catches them. Speech has almost no
+         sub-500 Hz attack energy, so suppressing it here is safe. */
+      target *= 0.3f;
+    }
     if (target < dsp->gate_floor) {
       target = dsp->gate_floor;
     }
@@ -394,7 +400,7 @@ void process_hop(safi_dsp* dsp) {
       smoothed = dsp->smooth_down * smoothed + (1.0f - dsp->smooth_down) * target;
     }
     if (dsp->transient_hold > 0 && k >= transient_low && k <= transient_high &&
-        smoothed < 0.7f) {
+        harm > 0.4f && smoothed < 0.7f) {
       smoothed = 0.7f;
     }
     dsp->mask_smooth[k] = smoothed;
@@ -414,6 +420,9 @@ void process_hop(safi_dsp* dsp) {
       side_music = side_percussion;
     }
     float side_target = 1.0f - w * side_music;
+    if (dsp->transient_hold > 0 && hz < 500.0f) {
+      side_target *= 0.3f;
+    }
     if (side_target < dsp->gate_floor) {
       side_target = dsp->gate_floor;
     }
@@ -426,7 +435,7 @@ void process_hop(safi_dsp* dsp) {
           dsp->smooth_down * side_smoothed + (1.0f - dsp->smooth_down) * side_target;
     }
     if (dsp->transient_hold > 0 && k >= transient_low && k <= transient_high &&
-        side_smoothed < 0.7f) {
+        harm > 0.4f && side_smoothed < 0.7f) {
       side_smoothed = 0.7f;
     }
     dsp->mask_side[k] = side_smoothed;
