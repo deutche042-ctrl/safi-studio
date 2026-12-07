@@ -31,7 +31,7 @@ float round_trip_error() {
   }
 
   kiss_fftr(forward, time_domain, spectrum);
-  kiss_fftr(inverse, spectrum, time_domain);
+  kiss_fftri(inverse, spectrum, time_domain);
 
   float max_error = 0.0f;
   const float scale = 1.0f / static_cast<float>(kFftSize);
