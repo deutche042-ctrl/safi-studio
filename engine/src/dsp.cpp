@@ -87,6 +87,7 @@ struct safi_dsp {
   float makeup = 1.0f;
   float debug_presence = 0.0f;
   float debug_mask = 0.0f;
+  float debug_out_rms = 0.0f;
 
   float smooth_up = 0.0f;
   float smooth_down = 0.0f;
@@ -422,6 +423,18 @@ void process_hop(safi_dsp* dsp) {
     dsp->stft.synthesize(1, dsp->spec_r);
   }
 
+  {
+    float out_sum = 0.0f;
+    for (int i = 0; i < hops; ++i) {
+      const float left = dsp->stft.hop_output(0)[i];
+      const float right = channels == 2 ? dsp->stft.hop_output(1)[i] : left;
+      const float mid = 0.5f * (left + right);
+      out_sum += mid * mid;
+    }
+    dsp->debug_out_rms =
+        std::sqrt(out_sum / static_cast<float>(hops));
+  }
+
   const float wet_gain = dsp->duck_gain * 1.25f;
   for (int i = 0; i < hops; ++i) {
     const int slot = (dsp->out_head + dsp->out_len) & (kQueueFrames - 1);
@@ -633,6 +646,14 @@ float safi_dsp_debug_makeup(const safi_dsp_t* dsp) {
 
 float safi_dsp_debug_mask(const safi_dsp_t* dsp) {
   return dsp == nullptr ? 0.0f : dsp->debug_mask;
+}
+
+float safi_dsp_debug_duck(const safi_dsp_t* dsp) {
+  return dsp == nullptr ? 1.0f : dsp->duck_gain;
+}
+
+float safi_dsp_debug_out_rms(const safi_dsp_t* dsp) {
+  return dsp == nullptr ? 0.0f : dsp->debug_out_rms;
 }
 
 }  // extern "C"

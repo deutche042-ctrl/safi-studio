@@ -154,6 +154,8 @@ function loop() {
       publishFloat(3, moduleRef._safi_dsp_debug_presence(dsp));
       publishFloat(4, moduleRef._safi_dsp_debug_makeup(dsp));
       publishFloat(5, moduleRef._safi_dsp_debug_mask(dsp));
+      publishFloat(6, moduleRef._safi_dsp_debug_duck(dsp));
+      publishFloat(7, moduleRef._safi_dsp_debug_out_rms(dsp));
     } else {
       Atomics.wait(ctrl, 0, 0, 3);
     }

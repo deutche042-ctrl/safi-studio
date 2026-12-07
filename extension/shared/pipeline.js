@@ -182,6 +182,8 @@ export async function createPipeline({
         presence: readFloat(3),
         makeup: readFloat(4),
         mask: readFloat(5),
+        duck: readFloat(6),
+        outRms: readFloat(7),
       };
     },
     setStrength(value) {

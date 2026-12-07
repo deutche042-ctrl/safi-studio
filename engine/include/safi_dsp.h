@@ -87,6 +87,8 @@ int32_t safi_dsp_fft_selftest(void);
 float safi_dsp_debug_presence(const safi_dsp_t* dsp);
 float safi_dsp_debug_makeup(const safi_dsp_t* dsp);
 float safi_dsp_debug_mask(const safi_dsp_t* dsp);
+float safi_dsp_debug_duck(const safi_dsp_t* dsp);
+float safi_dsp_debug_out_rms(const safi_dsp_t* dsp);
 
 #ifdef __cplusplus
 }
