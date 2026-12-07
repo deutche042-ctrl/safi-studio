@@ -63,6 +63,13 @@ void safi_dsp_set_profile(safi_dsp_t* dsp, int32_t profile);
 void safi_dsp_set_ducking(safi_dsp_t* dsp, float depth);
 
 /*
+ * Music-preservation amount, clamped to [0, 1]. 0 keeps the legacy
+ * suppress-everything behavior; 1 keeps detected music at full level while
+ * speech is still enhanced when present. NULL-safe.
+ */
+void safi_dsp_set_music_preserve(safi_dsp_t* dsp, float amount);
+
+/*
  * Processes `frames` interleaved frames in place or out of place.
  * Returns the number of frames processed, or a negative safi_status.
  * Non-finite input samples are replaced with 0 (a NaN/Inf must never reach
@@ -88,6 +95,8 @@ float safi_dsp_debug_presence(const safi_dsp_t* dsp);
 float safi_dsp_debug_makeup(const safi_dsp_t* dsp);
 float safi_dsp_debug_mask(const safi_dsp_t* dsp);
 float safi_dsp_debug_duck(const safi_dsp_t* dsp);
+/* Smoothed music likelihood from the last hop (0..1). */
+float safi_dsp_debug_music(const safi_dsp_t* dsp);
 /* Pre-mix synthesis RMS (before ducking, wet gain, strength and limiter). */
 float safi_dsp_debug_out_rms(const safi_dsp_t* dsp);
 

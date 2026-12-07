@@ -161,5 +161,10 @@
   "removedLabel": { "message": "الموسيقى المُزالة" },
   "modeBalancedDesc": { "message": "توازن بين حذف الموسيقى وطبيعية الكلام." },
   "modeStrongDesc": { "message": "حذف موسيقى أقوى — أفضل للتسجيلات المزعجة." },
-  "modeNaturalDesc": { "message": "كلام طبيعي أكثر — موسيقى أخف." }
+  "modeNaturalDesc": { "message": "كلام طبيعي أكثر — موسيقى أخف." },
+  "musicPreserve": { "message": "الاحتفاظ بموسيقى الخلفية" },
+  "musicPreserveGroup": { "message": "الاحتفاظ بالموسيقى" },
+  "preserveOff": { "message": "بدون" },
+  "preserveHalf": { "message": "نص" },
+  "preserveFull": { "message": "احتفاظ" }
 }

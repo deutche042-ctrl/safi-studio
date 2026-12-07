@@ -14,6 +14,7 @@ const progressBar = $('progressBar');
 const settingsOverlay = $('settingsOverlay');
 const animationToggle = $('animationToggle');
 const duckingSeg = $('duckingSeg');
+const musicPreserveSeg = $('musicPreserveSeg');
 const languageSeg = $('languageSeg');
 const toast = $('toast');
 const profileButtons = Array.from(document.querySelectorAll('[data-profile]'));
@@ -111,6 +112,7 @@ const settings = {
   strength: 1,
   profile: 0,
   ducking: 1.0,
+  musicPreserve: 0.0,
   animation: true,
   language: 'ar',
 };
@@ -365,6 +367,7 @@ async function pushSettings() {
     strength: abBypass ? 0 : settings.strength,
     profile: settings.profile,
     ducking: settings.ducking,
+    musicPreserve: settings.musicPreserve,
   });
 }
 
@@ -410,6 +413,7 @@ async function persistSettings() {
     strength: settings.strength,
     profile: settings.profile,
     ducking: settings.ducking,
+    musicPreserve: settings.musicPreserve,
     animation: settings.animation,
   });
 }
@@ -425,6 +429,11 @@ function applySettingsToUi() {
   }
   for (const button of duckingSeg.querySelectorAll('button')) {
     const active = Math.abs(Number(button.dataset.ducking) - settings.ducking) < 0.01;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', active ? 'true' : 'false');
+  }
+  for (const button of musicPreserveSeg.querySelectorAll('button')) {
+    const active = Math.abs(Number(button.dataset.preserve) - settings.musicPreserve) < 0.01;
     button.classList.toggle('active', active);
     button.setAttribute('aria-pressed', active ? 'true' : 'false');
   }
@@ -449,11 +458,15 @@ async function loadSettings() {
     strength: 1,
     profile: 0,
     ducking: 1.0,
+    musicPreserve: 0.0,
     animation: true,
   });
   settings.strength = Number.isFinite(stored.strength) ? stored.strength : 1;
   settings.profile = [0, 1, 2].includes(Number(stored.profile)) ? Number(stored.profile) : 0;
   settings.ducking = Number.isFinite(stored.ducking) ? Number(stored.ducking) : 1.0;
+  settings.musicPreserve = Number.isFinite(stored.musicPreserve)
+    ? Math.max(0, Math.min(1, stored.musicPreserve))
+    : 0.0;
   settings.animation = stored.animation !== false;
   applySettingsToUi();
   await pushSettings();
@@ -502,6 +515,17 @@ duckingSeg.addEventListener('click', (event) => {
     return;
   }
   settings.ducking = Number(button.dataset.ducking);
+  applySettingsToUi();
+  void persistSettings();
+  void pushSettings();
+});
+
+musicPreserveSeg.addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-preserve]');
+  if (!button) {
+    return;
+  }
+  settings.musicPreserve = Number(button.dataset.preserve);
   applySettingsToUi();
   void persistSettings();
   void pushSettings();

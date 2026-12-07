@@ -48,9 +48,11 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   safi_dsp_set_strength(dsp, strength);
   safi_dsp_set_profile(dsp, (data[2] >> 1) & 3);
   safi_dsp_set_ducking(dsp, 0.1f + (static_cast<float>(data[3]) / 255.0f) * 0.9f);
+  safi_dsp_set_music_preserve(dsp, static_cast<float>(data[3]) / 255.0f);
   if (!std::isfinite(safi_dsp_debug_presence(dsp)) ||
       !std::isfinite(safi_dsp_debug_makeup(dsp)) ||
-      !std::isfinite(safi_dsp_debug_mask(dsp))) {
+      !std::isfinite(safi_dsp_debug_mask(dsp)) ||
+      !std::isfinite(safi_dsp_debug_music(dsp))) {
     __builtin_trap();
   }
 

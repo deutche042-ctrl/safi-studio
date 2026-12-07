@@ -31,9 +31,13 @@ check(mod._safi_dsp_hop_size() === 256, 'hop size is 256');
 check(mod._safi_dsp_fft_selftest() === 0, 'KISS FFT round-trip');
 check(typeof mod._safi_dsp_set_profile === 'function', 'profile setter exported');
 check(typeof mod._safi_dsp_set_ducking === 'function', 'ducking setter exported');
+check(typeof mod._safi_dsp_set_music_preserve === 'function',
+  'music preserve setter exported');
 mod._safi_dsp_set_profile(dsp, 2);
 mod._safi_dsp_set_ducking(dsp, 1.0);
+mod._safi_dsp_set_music_preserve(dsp, 0.5);
 check(Number.isFinite(mod._safi_dsp_debug_makeup(dsp)), 'debug getters exported');
+check(Number.isFinite(mod._safi_dsp_debug_music(dsp)), 'music debug getter exported');
 check(mod._safi_dsp_latency_frames(dsp) === 1024, 'latency is 1024 frames');
 
 const frames = 512;

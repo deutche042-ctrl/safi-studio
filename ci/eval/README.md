@@ -15,3 +15,8 @@ Pipeline (runs in the `quality` job, no local build):
 
 Artifacts: `quality-report` (metrics.json, corpus.json, per-case `mix.wav`,
 `wet.wav`, `spectrogram.png`).
+
+Music-preserve path: set `SAFI_MUSIC_PRESERVE=1` for step 2 to exercise the
+opt-in music-preservation path. The default gate intentionally still measures
+music suppression, so run the preserve report into a separate output directory
+and compare it manually against the default report.

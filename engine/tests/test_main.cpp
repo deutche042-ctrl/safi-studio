@@ -31,7 +31,8 @@ constexpr float kTwoPi = 6.28318530717958647692f;
 std::vector<float> run_engine(const std::vector<float>& input, int sample_rate,
                               int channels, float strength, int block,
                               int32_t profile = SAFI_PROFILE_BALANCED,
-                              float ducking = 1.0f) {
+                              float ducking = 1.0f,
+                              float music_preserve = 0.0f) {
   std::vector<float> output(input.size(), 0.0f);
   safi_dsp_t* dsp = safi_dsp_create(sample_rate, channels);
   if (dsp == nullptr) {
@@ -41,6 +42,7 @@ std::vector<float> run_engine(const std::vector<float>& input, int sample_rate,
   safi_dsp_set_strength(dsp, strength);
   safi_dsp_set_profile(dsp, profile);
   safi_dsp_set_ducking(dsp, ducking);
+  safi_dsp_set_music_preserve(dsp, music_preserve);
   const int total_frames = static_cast<int>(input.size() / channels);
   for (int offset = 0; offset < total_frames; offset += block) {
     const int frames =
@@ -276,6 +278,15 @@ void test_music_kernels() {
   const float single[1] = {7.0f};
   check(safi::median_n(single, 1) == 7.0f, "median_n of one value");
   check(safi::median_n(values, 0) == 0.0f, "median_n of an empty span");
+  check(std::fabs(safi::percentile_n(values, 5, 0.0f) - 1.0f) < 1e-6f,
+        "percentile_n low end");
+  check(std::fabs(safi::percentile_n(values, 5, 1.0f) - 9.0f) < 1e-6f,
+        "percentile_n high end");
+
+  check(safi::music_probability(0.0f, 1.0f, 0.6f, 0.5f, 0.9f) > 0.8f,
+        "music probability is high for a stationary wide harmonic bed");
+  check(safi::music_probability(0.5f, 0.0f, 0.0f, 0.0f, 0.2f) < 0.3f,
+        "music probability is low for modulated speech");
 
   check(safi::music_weight(60.0f, 1.0f) > 0.8f, "music weight is high in the bass");
   check(safi::music_weight(5000.0f, 1.0f) < 0.5f,
@@ -642,6 +653,87 @@ void test_ducking_switch() {
   check(ducked_rms < open_rms * 0.9f, "ducking lowers music when no voice is present");
 }
 
+void test_music_preserve() {
+  constexpr int kSampleRate = 48000;
+  constexpr int kFrames = kSampleRate * 2;
+  std::vector<float> input(static_cast<size_t>(kFrames) * 2, 0.0f);
+  for (int i = 0; i < kFrames; ++i) {
+    const float value =
+        0.45f * std::sin(kTwoPi * 440.0f * static_cast<float>(i) /
+                        static_cast<float>(kSampleRate));
+    input[2 * i] = value;
+    input[2 * i + 1] = value;
+  }
+
+  const auto tail_rms = [&](const std::vector<float>& output) {
+    double sum = 0.0;
+    size_t count = 0;
+    for (size_t i = static_cast<size_t>(kSampleRate);
+         i < static_cast<size_t>(kFrames); ++i) {
+      const double value = output[2 * i];
+      sum += value * value;
+      ++count;
+    }
+    return static_cast<float>(std::sqrt(sum / count));
+  };
+
+  const float input_rms = 0.45f / std::sqrt(2.0f);
+  const std::vector<float> legacy = run_engine(
+      input, kSampleRate, 2, 1.0f, 128, SAFI_PROFILE_BALANCED, 1.0f, 0.0f);
+  const std::vector<float> preserved = run_engine(
+      input, kSampleRate, 2, 1.0f, 128, SAFI_PROFILE_BALANCED, 1.0f, 1.0f);
+  const float legacy_rms = tail_rms(legacy);
+  const float preserved_rms = tail_rms(preserved);
+
+  std::printf("     preserve: in %.4f -> legacy %.4f / preserve %.4f\n",
+              input_rms, legacy_rms, preserved_rms);
+  check(legacy_rms < 0.5f * input_rms,
+        "music preserve off keeps the legacy suppression");
+  check(preserved_rms > 0.7f * input_rms,
+        "music preserve keeps stationary music near input level");
+  check(preserved_rms > 2.0f * legacy_rms,
+        "music preserve recovers substantially more level");
+
+  const std::vector<float> ducked_legacy = run_engine(
+      input, kSampleRate, 2, 1.0f, 128, SAFI_PROFILE_BALANCED, 0.3f, 0.0f);
+  const std::vector<float> ducked_preserved = run_engine(
+      input, kSampleRate, 2, 1.0f, 128, SAFI_PROFILE_BALANCED, 0.3f, 1.0f);
+  check(tail_rms(ducked_preserved) > 1.5f * tail_rms(ducked_legacy),
+        "music preserve keeps ducking from pulling the music bed");
+
+  const std::vector<float> first = run_engine(
+      input, kSampleRate, 2, 1.0f, 128, SAFI_PROFILE_BALANCED, 1.0f, 0.8f);
+  const std::vector<float> second = run_engine(
+      input, kSampleRate, 2, 1.0f, 128, SAFI_PROFILE_BALANCED, 1.0f, 0.8f);
+  check(std::memcmp(first.data(), second.data(),
+                    first.size() * sizeof(float)) == 0,
+        "music preserve path is deterministic");
+
+  safi_dsp_t* dsp = safi_dsp_create(kSampleRate, 2);
+  if (dsp == nullptr) {
+    check(false, "create for music preserve reset test");
+    return;
+  }
+  safi_dsp_set_mode(dsp, SAFI_MODE_QDSP);
+  safi_dsp_set_music_preserve(dsp, 1.0f);
+  std::vector<float> buffer(input.begin(), input.begin() + 4096 * 2);
+  std::vector<float> out(4096 * 2, 0.0f);
+  safi_dsp_process(dsp, buffer.data(), out.data(), 4096);
+  check(std::isfinite(safi_dsp_debug_music(dsp)),
+        "music debug value is finite");
+  safi_dsp_reset(dsp);
+  std::vector<float> silence(4096 * 2, 0.0f);
+  std::vector<float> after(4096 * 2, 1.0f);
+  check(safi_dsp_process(dsp, silence.data(), after.data(), 4096) == 4096,
+        "music preserve processes after reset");
+  float peak = 0.0f;
+  for (float value : after) {
+    peak = std::fmax(peak, std::fabs(value));
+  }
+  check(peak < 1e-6f, "reset clears music preserve state");
+  safi_dsp_destroy(dsp);
+}
+
 void test_band_separation() {
   constexpr int kSampleRate = 48000;
   constexpr int kFrames = kSampleRate * 2;
@@ -765,6 +857,7 @@ int main() {
   test_am_tone_loudness();
   test_stationary_music_suppressed();
   test_ducking_switch();
+  test_music_preserve();
   test_band_separation();
   test_nonfinite_setters();
   test_mono_and_strength();

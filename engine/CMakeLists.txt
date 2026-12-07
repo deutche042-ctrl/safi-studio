@@ -78,7 +78,7 @@ if(EMSCRIPTEN)
     -sFILESYSTEM=0
     -sASSERTIONS=0
     -sDYNAMIC_EXECUTION=0
-    "-sEXPORTED_FUNCTIONS=[_malloc,_free,_safi_dsp_create,_safi_dsp_destroy,_safi_dsp_reset,_safi_dsp_set_mode,_safi_dsp_set_strength,_safi_dsp_set_profile,_safi_dsp_set_ducking,_safi_dsp_process,_safi_dsp_latency_frames,_safi_dsp_hop_size,_safi_dsp_fft_selftest,_safi_dsp_debug_presence,_safi_dsp_debug_makeup,_safi_dsp_debug_mask,_safi_dsp_debug_duck,_safi_dsp_debug_out_rms]"
+    "-sEXPORTED_FUNCTIONS=[_malloc,_free,_safi_dsp_create,_safi_dsp_destroy,_safi_dsp_reset,_safi_dsp_set_mode,_safi_dsp_set_strength,_safi_dsp_set_profile,_safi_dsp_set_ducking,_safi_dsp_set_music_preserve,_safi_dsp_process,_safi_dsp_latency_frames,_safi_dsp_hop_size,_safi_dsp_fft_selftest,_safi_dsp_debug_presence,_safi_dsp_debug_makeup,_safi_dsp_debug_mask,_safi_dsp_debug_duck,_safi_dsp_debug_music,_safi_dsp_debug_out_rms]"
     "-sEXPORTED_RUNTIME_METHODS=[ccall,cwrap,HEAPF32]"
   )
 else()

@@ -41,9 +41,10 @@ export function createController({ effects, config = {} }) {
   let strength = 1.0;
   let profile = 0;
   let ducking = 1.0;
+  let musicPreserve = 0.0;
 
   function snapshot() {
-    return { state, session, tabId, seq, strength, profile, ducking };
+    return { state, session, tabId, seq, strength, profile, ducking, musicPreserve };
   }
 
   function normalizeStrength(value) {
@@ -65,6 +66,14 @@ export function createController({ effects, config = {} }) {
       return 1.0;
     }
     return number < 0.1 ? 0.1 : number > 1 ? 1 : number;
+  }
+
+  function normalizeMusicPreserve(value) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) {
+      return 0.0;
+    }
+    return number < 0 ? 0 : number > 1 ? 1 : number;
   }
 
   function publish() {
@@ -203,6 +212,7 @@ export function createController({ effects, config = {} }) {
         strength,
         profile,
         ducking,
+        musicPreserve,
       });
       if (response?.ok && response.mode === 'processed') {
         advance(Event.READY);
@@ -261,7 +271,7 @@ export function createController({ effects, config = {} }) {
   }
 
   function ping() {
-    return { ok: true, state, session, strength, profile, ducking };
+    return { ok: true, state, session, strength, profile, ducking, musicPreserve };
   }
 
   async function setSettings(values = {}) {
@@ -274,11 +284,14 @@ export function createController({ effects, config = {} }) {
     if (values.ducking !== undefined) {
       ducking = normalizeDucking(values.ducking);
     }
+    if (values.musicPreserve !== undefined) {
+      musicPreserve = normalizeMusicPreserve(values.musicPreserve);
+    }
     publish();
     if (isRunning(state)) {
-      await dispatch('set', { strength, profile, ducking });
+      await dispatch('set', { strength, profile, ducking, musicPreserve });
     }
-    return { ok: true, strength, profile, ducking };
+    return { ok: true, strength, profile, ducking, musicPreserve };
   }
 
   async function setStrength(value) {
@@ -335,6 +348,7 @@ export function createController({ effects, config = {} }) {
     strength = normalizeStrength(saved.strength);
     profile = normalizeProfile(saved.profile);
     ducking = normalizeDucking(saved.ducking);
+    musicPreserve = normalizeMusicPreserve(saved.musicPreserve);
     const known = Object.values(State);
     state = known.includes(saved.state) ? saved.state : State.IDLE;
     if (state === State.ACTIVE) {

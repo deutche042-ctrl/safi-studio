@@ -90,6 +90,36 @@ test('strength survives a service-worker restore', async () => {
   await controller.stop();
 });
 
+test('music preserve clamps, persists, and rides the start payload', async () => {
+  const rig = makeRig();
+  const controller = createController({ effects: rig.effects });
+
+  assert.equal((await controller.setSettings({ musicPreserve: 0.5 })).musicPreserve, 0.5);
+  await controller.start({ tabId: 1, streamId: 's' });
+  const start = rig.envelopes.find((envelope) => envelope.payload.command === 'start');
+  assert.equal(start.payload.musicPreserve, 0.5);
+
+  assert.equal((await controller.setSettings({ musicPreserve: 5 })).musicPreserve, 1);
+  assert.equal((await controller.setSettings({ musicPreserve: 'nope' })).musicPreserve, 0);
+  assert.equal(controller.ping().musicPreserve, 0);
+
+  await controller.stop();
+});
+
+test('music preserve survives a service-worker restore', async () => {
+  const rig = makeRig();
+  const controller = createController({ effects: rig.effects });
+  controller.restore({
+    state: 'degraded',
+    session: 's1',
+    tabId: 2,
+    seq: 4,
+    musicPreserve: 0.75,
+  });
+  assert.equal(controller.ping().musicPreserve, 0.75);
+  await controller.stop();
+});
+
 test('tab follow keeps the session on a normal navigation', async () => {
   const rig = makeRig();
   const controller = createController({ effects: rig.effects });

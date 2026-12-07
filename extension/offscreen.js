@@ -156,6 +156,7 @@ async function start(payload) {
       strength: payload.strength,
       profile: payload.profile,
       ducking: payload.ducking,
+      musicPreserve: payload.musicPreserve,
       onFault: (code) => failOpen(code ?? ERRORS.E_ENGINE),
     });
     if (audioContext.state === 'suspended') {
@@ -215,7 +216,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const ducking = pipeline && payload.ducking !== undefined
       ? pipeline.setDucking(payload.ducking)
       : null;
-    sendResponse({ ok: true, strength, profile, ducking });
+    const musicPreserve = pipeline && payload.musicPreserve !== undefined
+      ? pipeline.setMusicPreserve(payload.musicPreserve)
+      : null;
+    sendResponse({ ok: true, strength, profile, ducking, musicPreserve });
     return false;
   }
   if (payload.command === 'diagnostics') {

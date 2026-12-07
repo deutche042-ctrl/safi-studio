@@ -139,6 +139,7 @@ async function handleMessage(message) {
       strength: message.strength,
       profile: message.profile,
       ducking: message.ducking,
+      musicPreserve: message.musicPreserve,
     });
   }
   if (message.type === 'fullscreen') {

@@ -161,5 +161,10 @@
   "removedLabel": { "message": "Music removed" },
   "modeBalancedDesc": { "message": "Balances music removal with natural speech." },
   "modeStrongDesc": { "message": "Stronger music removal — best for loud tracks." },
-  "modeNaturalDesc": { "message": "More natural speech — lighter music removal." }
+  "modeNaturalDesc": { "message": "More natural speech — lighter music removal." },
+  "musicPreserve": { "message": "Keep background music" },
+  "musicPreserveGroup": { "message": "Music preservation" },
+  "preserveOff": { "message": "Off" },
+  "preserveHalf": { "message": "Half" },
+  "preserveFull": { "message": "Keep" }
 }
