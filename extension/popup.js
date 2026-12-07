@@ -14,58 +14,97 @@ const progressBar = $('progressBar');
 const settingsOverlay = $('settingsOverlay');
 const animationToggle = $('animationToggle');
 const duckingSeg = $('duckingSeg');
+const languageSeg = $('languageSeg');
 const toast = $('toast');
 const profileButtons = Array.from(document.querySelectorAll('[data-profile]'));
 
+let MESSAGES = {};
+
 function message(key, fallback) {
+  const entry = MESSAGES[key];
+  if (entry?.message) {
+    return entry.message;
+  }
   const value = chrome.i18n.getMessage(key);
   return value || fallback;
 }
 
-const uiLanguage = (chrome.i18n.getUILanguage?.() ?? 'ar').toLowerCase();
-const isArabic = uiLanguage.startsWith('ar');
-document.documentElement.lang = isArabic ? 'ar' : 'en';
-document.documentElement.dir = isArabic ? 'rtl' : 'ltr';
-for (const element of document.querySelectorAll('[data-i18n]')) {
-  const value = chrome.i18n.getMessage(element.dataset.i18n);
-  if (value) {
-    element.textContent = value;
+let STATE_LABELS = {};
+let ERROR_LABELS = {};
+
+function applyLocale(lang) {
+  const direction = lang === 'ar' ? 'rtl' : 'ltr';
+  document.documentElement.lang = lang;
+  document.documentElement.dir = direction;
+
+  for (const element of document.querySelectorAll('[data-i18n]')) {
+    const value = message(element.dataset.i18n, element.textContent);
+    if (value) {
+      element.textContent = value;
+    }
   }
+  for (const element of document.querySelectorAll('[data-i18n-aria-label]')) {
+    const value = message(
+      element.dataset.i18nAriaLabel,
+      element.getAttribute('aria-label') ?? '',
+    );
+    if (value) {
+      element.setAttribute('aria-label', value);
+    }
+  }
+
+  STATE_LABELS = {
+    idle: message('statusIdle', 'جاهز'),
+    starting: message('statusStarting', 'بيبدأ…'),
+    active: message('statusActive', 'شغال'),
+    degraded: message('statusDegraded', 'وضع آمن — الصوت الأصلي'),
+    stopping: message('statusStopping', 'بيوقف…'),
+    error: message('statusError', 'خطأ'),
+  };
+
+  ERROR_LABELS = {
+    E_DRM: message('errDrm', 'الصوت محمي (DRM) — الالتقاط غير مسموح.'),
+    E_NO_AUDIO: message('errNoAudio', 'مفيش صوت في التاب.'),
+    E_CAPTURE: message('errCapture', 'فشل التقاط صوت التاب.'),
+    E_ENGINE: message('errEngine', 'المحرك غير محمّل — رجع الصوت الأصلي.'),
+    E_OFFSCREEN: message('errOffscreen', 'فشل تشغيل الـoffscreen.'),
+    E_TAB_CLOSED: message('errTabClosed', 'التاب اتقفل.'),
+    E_TIMEOUT: message('errTimeout', 'انتهت مهلة الأمر.'),
+    E_BUSY: message('errBusy', 'فيه جلسة شغالة بالفعل.'),
+    E_SCHEMA: message('errSchema', 'رسالة غير صالحة.'),
+    E_MEMORY: message('errMemory', 'الذاكرة فوق الحد — رجع الصوت الأصلي.'),
+  };
+
+  powerLabel.textContent = isRunning(currentState)
+    ? message('powerOff', 'إيقاف')
+    : message('powerOn', 'تشغيل');
 }
-for (const element of document.querySelectorAll('[data-i18n-aria-label]')) {
-  const value = chrome.i18n.getMessage(element.dataset.i18nAriaLabel);
-  if (value) {
-    element.setAttribute('aria-label', value);
+
+async function loadMessages(lang) {
+  try {
+    const response = await fetch(
+      chrome.runtime.getURL(`_locales/${lang}/messages.json`),
+    );
+    MESSAGES = response.ok ? await response.json() : {};
+  } catch {
+    MESSAGES = {};
   }
 }
 
-const STATE_LABELS = {
-  idle: message('statusIdle', 'جاهز'),
-  starting: message('statusStarting', 'بيبدأ…'),
-  active: message('statusActive', 'شغال'),
-  degraded: message('statusDegraded', 'وضع آمن — الصوت الأصلي'),
-  stopping: message('statusStopping', 'بيوقف…'),
-  error: message('statusError', 'خطأ'),
-};
-
-const ERROR_LABELS = {
-  E_DRM: message('errDrm', 'الصوت محمي (DRM) — الالتقاط غير مسموح.'),
-  E_NO_AUDIO: message('errNoAudio', 'مفيش صوت في التاب.'),
-  E_CAPTURE: message('errCapture', 'فشل التقاط صوت التاب.'),
-  E_ENGINE: message('errEngine', 'المحرك غير محمّل — رجع الصوت الأصلي.'),
-  E_OFFSCREEN: message('errOffscreen', 'فشل تشغيل الـoffscreen.'),
-  E_TAB_CLOSED: message('errTabClosed', 'التاب اتقفل.'),
-  E_TIMEOUT: message('errTimeout', 'انتهت مهلة الأمر.'),
-  E_BUSY: message('errBusy', 'فيه جلسة شغالة بالفعل.'),
-  E_SCHEMA: message('errSchema', 'رسالة غير صالحة.'),
-  E_MEMORY: message('errMemory', 'الذاكرة فوق الحد — رجع الصوت الأصلي.'),
-};
+function resolveLanguage() {
+  if (settings.language === 'ar' || settings.language === 'en') {
+    return settings.language;
+  }
+  const ui = (chrome.i18n.getUILanguage?.() ?? 'ar').toLowerCase();
+  return ui.startsWith('ar') ? 'ar' : 'en';
+}
 
 const settings = {
   strength: 1,
   profile: 0,
   ducking: 1.0,
   animation: true,
+  language: 'ar',
 };
 
 let currentState = 'idle';
@@ -329,6 +368,9 @@ function applySettingsToUi() {
       Math.abs(Number(button.dataset.ducking) - settings.ducking) < 0.01,
     );
   }
+  for (const button of languageSeg.querySelectorAll('button')) {
+    button.classList.toggle('active', button.dataset.lang === settings.language);
+  }
   animationToggle.setAttribute('aria-checked', settings.animation ? 'true' : 'false');
   if (!settings.animation) {
     loadingOverlay.hidden = true;
@@ -368,6 +410,16 @@ for (const button of profileButtons) {
     void pushSettings();
   });
 }
+
+languageSeg.addEventListener('click', async (event) => {
+  const button = event.target.closest('button[data-lang]');
+  if (!button) {
+    return;
+  }
+  settings.language = button.dataset.lang;
+  await chrome.storage.local.set({ language: settings.language });
+  window.location.reload();
+});
 
 duckingSeg.addEventListener('click', (event) => {
   const button = event.target.closest('button[data-ducking]');
@@ -432,6 +484,13 @@ document.addEventListener('visibilitychange', () => {
 });
 
 async function init() {
+  const storedLanguage = await chrome.storage.local.get({ language: 'ar' });
+  settings.language = ['ar', 'en', 'auto'].includes(storedLanguage.language)
+    ? storedLanguage.language
+    : 'ar';
+  await loadMessages(resolveLanguage());
+  applyLocale(resolveLanguage());
+
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (tab?.title) {
     tabTitle.textContent = tab.title;

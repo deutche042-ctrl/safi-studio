@@ -28,6 +28,11 @@ async function runLocale(locale, screenshot) {
 
     await page.goto(`chrome-extension://${extensionId}/popup.html`);
     await page.waitForSelector('#powerBtn');
+    if (locale.startsWith('en')) {
+      await page.evaluate(() => chrome.storage.local.set({ language: 'en' }));
+      await page.reload();
+      await page.waitForSelector('#powerBtn');
+    }
     await page.screenshot({ path: screenshot });
 
     await page.evaluate(

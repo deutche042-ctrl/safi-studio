@@ -133,5 +133,17 @@
   },
   "loadingSub": {
     "message": "Starting in a moment."
+  },
+  "language": {
+    "message": "Language"
+  },
+  "langAr": {
+    "message": "Arabic"
+  },
+  "langEn": {
+    "message": "English"
+  },
+  "langAuto": {
+    "message": "Auto"
   }
 }
