@@ -79,7 +79,11 @@ async function renderUi() {
     await page.reload();
     await page.waitForFunction(() => window.__safiReady === true, null, { timeout: 15000 });
     await page.screenshot({ path: join(outDir, 'ui-1.png') });
-    await page.click('#abBtn');
+    try {
+      await page.click('#abBtn', { timeout: 3000 });
+    } catch {
+      /* older popup without the A/B button; keep going */
+    }
     await page.screenshot({ path: join(outDir, 'ui-3.png') });
     await page.click('#settingsBtn');
     await page.waitForSelector('#settingsOverlay:not([hidden])');
