@@ -404,7 +404,9 @@ void process_hop(safi_dsp* dsp) {
      running level; sustained music sits at the running level. While speech is
      present the bed is frozen so the voice cannot inflate it. */
   const bool speech_hold = dsp->speech_gate > 0.5f;
-  const bool freeze_bed = speech_hold;
+  /* Only the preserve path may freeze the bed: a false-positive gate in
+     removal mode would otherwise stop the bed from ever filling. */
+  const bool freeze_bed = dsp->music_preserve > 0.0f && speech_hold;
   if (!freeze_bed && (dsp->bg_hop % safi::kBgDecim) == 0) {
     dsp->bg_pos = (dsp->bg_pos + 1) % safi::kBgLen;
     std::memcpy(dsp->bg_ring_mid + dsp->bg_pos * bins, dsp->mag_mid,
@@ -506,9 +508,9 @@ void process_hop(safi_dsp* dsp) {
       target = music_floor;
     }
     if (gate > 0.5f) {
-      const float likeness = 0.7f * dsp->mod_mask[k] + 0.3f * harm;
+      const float speech_conf = gate * (1.0f - music) * dsp->mod_mask[k];
       const float protect =
-          gate * safi::speech_protect_weight(hz) * likeness;
+          0.55f * speech_conf * safi::speech_protect_weight(hz);
       target += (1.0f - target) * protect;
     }
     float smoothed = dsp->mask_smooth[k];
@@ -517,8 +519,9 @@ void process_hop(safi_dsp* dsp) {
     } else {
       smoothed = dsp->smooth_down * smoothed + (1.0f - dsp->smooth_down) * target;
     }
-    if (gate > 0.5f && dsp->transient_hold > 0 && k >= transient_low &&
-        k <= transient_high && harm > 0.4f && smoothed < 0.7f) {
+    if (gate > 0.5f && music < 0.70f && dsp->transient_hold > 0 &&
+        k >= transient_low && k <= transient_high && harm > 0.4f &&
+        smoothed < 0.7f) {
       smoothed = 0.7f;
     }
     dsp->mask_smooth[k] = smoothed;
@@ -561,9 +564,9 @@ void process_hop(safi_dsp* dsp) {
       side_target = music_floor;
     }
     if (gate > 0.5f) {
-      const float likeness = 0.7f * dsp->mod_mask[k] + 0.3f * harm;
+      const float speech_conf = gate * (1.0f - music) * dsp->mod_mask[k];
       const float protect =
-          gate * safi::speech_protect_weight(hz) * likeness;
+          0.55f * speech_conf * safi::speech_protect_weight(hz);
       side_target += (1.0f - side_target) * protect;
     }
     float side_smoothed = dsp->mask_side[k];
@@ -574,8 +577,9 @@ void process_hop(safi_dsp* dsp) {
       side_smoothed =
           dsp->smooth_down * side_smoothed + (1.0f - dsp->smooth_down) * side_target;
     }
-    if (gate > 0.5f && dsp->transient_hold > 0 && k >= transient_low &&
-        k <= transient_high && harm > 0.4f && side_smoothed < 0.7f) {
+    if (gate > 0.5f && music < 0.70f && dsp->transient_hold > 0 &&
+        k >= transient_low && k <= transient_high && harm > 0.4f &&
+        side_smoothed < 0.7f) {
       side_smoothed = 0.7f;
     }
     dsp->mask_side[k] = side_smoothed;
