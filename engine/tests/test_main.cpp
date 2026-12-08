@@ -306,6 +306,12 @@ void test_music_kernels() {
         "percussive weight is high for drums");
   check(safi::percussive_weight(24000.0f) < 0.3f,
         "percussive weight is low in the air band");
+  check(safi::speech_protect_weight(1000.0f) > 0.6f,
+        "speech protect is high in the vowel band");
+  check(safi::speech_protect_weight(60.0f) < 0.2f,
+        "speech protect is low in the bass");
+  check(safi::speech_protect_weight(16000.0f) < 0.3f,
+        "speech protect is low in the air band");
 }
 
 void test_stft_reconstruction() {
@@ -735,6 +741,30 @@ void test_music_preserve() {
   safi_dsp_destroy(dsp);
 }
 
+void test_sparse_side_music() {
+  constexpr int kSampleRate = 48000;
+  constexpr int kFrames = kSampleRate * 2;
+  std::vector<float> input(static_cast<size_t>(kFrames) * 2, 0.0f);
+  for (int i = 0; i < kFrames; ++i) {
+    const float t = static_cast<float>(i) / static_cast<float>(kSampleRate);
+    const float phase = std::fmod(t, 0.5f);
+    const float env = phase < 0.08f ? 1.0f - phase / 0.08f : 0.0f;
+    const float value = 0.4f * env * std::sin(kTwoPi * 330.0f * t);
+    input[2 * i] = value;
+    input[2 * i + 1] = -value;
+  }
+
+  const std::vector<float> output =
+      run_engine(input, kSampleRate, 2, 1.0f, 128);
+  const size_t start = static_cast<size_t>(kSampleRate);
+  const size_t end = static_cast<size_t>(kFrames);
+  const float in_rms = channel_rms(input, 2, 0, start, end);
+  const float out_rms = channel_rms(output, 2, 0, start, end);
+  std::printf("     sparse side: in %.4f -> out %.4f\n", in_rms, out_rms);
+  check(out_rms < 0.5f * in_rms,
+        "sparse side music is suppressed by at least 6 dB");
+}
+
 void test_band_separation() {
   constexpr int kSampleRate = 48000;
   constexpr int kFrames = kSampleRate * 2;
@@ -860,6 +890,7 @@ int main() {
   test_stationary_music_suppressed();
   test_ducking_switch();
   test_music_preserve();
+  test_sparse_side_music();
   test_band_separation();
   test_nonfinite_setters();
   test_mono_and_strength();

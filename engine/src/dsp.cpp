@@ -83,6 +83,8 @@ struct safi_dsp {
   float* bg_side = nullptr;
   float* scratch_bg = nullptr;
   float* mask_side = nullptr;
+  float* peak_mid = nullptr;
+  float* peak_side = nullptr;
 
   int32_t profile = SAFI_PROFILE_BALANCED;
   float mod_weight = 0.35f;
@@ -106,6 +108,7 @@ struct safi_dsp {
   float smooth_up = 0.0f;
   float smooth_down = 0.0f;
   float music_coeff = 0.0f;
+  float peak_decay = 0.0f;
   int32_t transient_hold = 0;
   int32_t silence_hops = 0;
   float duck_gain = 1.0f;
@@ -170,6 +173,8 @@ void release(safi_dsp* dsp) {
   free_floats(dsp->bg_side);
   free_floats(dsp->scratch_bg);
   free_floats(dsp->mask_side);
+  free_floats(dsp->peak_mid);
+  free_floats(dsp->peak_side);
   delete dsp;
 }
 
@@ -195,6 +200,8 @@ void reset_state(safi_dsp* dsp) {
   std::memset(dsp->bg_mid, 0, static_cast<size_t>(safi::kBins) * sizeof(float));
   std::memset(dsp->bg_side, 0, static_cast<size_t>(safi::kBins) * sizeof(float));
   std::memset(dsp->mask_side, 0, static_cast<size_t>(safi::kBins) * sizeof(float));
+  std::memset(dsp->peak_mid, 0, static_cast<size_t>(safi::kBins) * sizeof(float));
+  std::memset(dsp->peak_side, 0, static_cast<size_t>(safi::kBins) * sizeof(float));
   dsp->bg_pos = safi::kBgLen - 1;
   dsp->bg_count = 0;
   dsp->bg_hop = 0;
@@ -396,7 +403,8 @@ void process_hop(safi_dsp* dsp) {
      Speech is intermittent per bin, so its long median sits well below the
      running level; sustained music sits at the running level. While speech is
      present the bed is frozen so the voice cannot inflate it. */
-  const bool freeze_bed = dsp->music_preserve > 0.0f && dsp->speech_gate > 0.5f;
+  const bool speech_hold = dsp->speech_gate > 0.5f;
+  const bool freeze_bed = speech_hold;
   if (!freeze_bed && (dsp->bg_hop % safi::kBgDecim) == 0) {
     dsp->bg_pos = (dsp->bg_pos + 1) % safi::kBgLen;
     std::memcpy(dsp->bg_ring_mid + dsp->bg_pos * bins, dsp->mag_mid,
@@ -410,20 +418,28 @@ void process_hop(safi_dsp* dsp) {
       for (int f = 0; f < dsp->bg_count; ++f) {
         dsp->scratch_bg[f] = dsp->bg_ring_mid[f * bins + k];
       }
+      const float bed_percentile = dsp->music_preserve > 0.0f ? 0.20f : 0.75f;
       dsp->bg_mid[k] =
-          dsp->music_preserve > 0.0f
-              ? safi::percentile_n(dsp->scratch_bg, dsp->bg_count, 0.20f)
-              : safi::median_n(dsp->scratch_bg, dsp->bg_count);
+          safi::percentile_n(dsp->scratch_bg, dsp->bg_count, bed_percentile);
       for (int f = 0; f < dsp->bg_count; ++f) {
         dsp->scratch_bg[f] = dsp->bg_ring_side[f * bins + k];
       }
       dsp->bg_side[k] =
-          dsp->music_preserve > 0.0f
-              ? safi::percentile_n(dsp->scratch_bg, dsp->bg_count, 0.20f)
-              : safi::median_n(dsp->scratch_bg, dsp->bg_count);
+          safi::percentile_n(dsp->scratch_bg, dsp->bg_count, bed_percentile);
     }
   }
   ++dsp->bg_hop;
+
+  /* Peak-hold catches sparse/transient music (leads, hats, stabs) that a
+     median misses entirely. Frozen while speech is present. */
+  if (!speech_hold) {
+    for (int k = 0; k < bins; ++k) {
+      dsp->peak_mid[k] =
+          std::fmax(dsp->mag_mid[k], dsp->peak_decay * dsp->peak_mid[k]);
+      dsp->peak_side[k] =
+          std::fmax(dsp->mag_side[k], dsp->peak_decay * dsp->peak_side[k]);
+    }
+  }
 
   int transient_low = static_cast<int>(2000.0f * safi::kFftSize / sample_rate);
   int transient_high = static_cast<int>(8000.0f * safi::kFftSize / sample_rate);
@@ -459,7 +475,11 @@ void process_hop(safi_dsp* dsp) {
     /* Mid: Wiener suppression against the long-window music bed. Strong peaks
        (speech attacks) survive; anything close to the bed (music) is removed. */
     const float mag = dsp->mag_mid[k];
-    const float b = dsp->bg_mid[k];
+    float b = dsp->bg_mid[k];
+    if (preserve <= 0.0f && gate < 0.5f) {
+      b = std::fmax(b, dsp->time_median[k]);
+      b = std::fmax(b, 0.6f * dsp->peak_mid[k]);
+    }
     float target = 1.0f;
     if (b > safi::kEps) {
       const float gb = gamma * b;
@@ -468,7 +488,7 @@ void process_hop(safi_dsp* dsp) {
     if (preserve <= 0.0f || gate > 0.5f) {
       target *= (1.0f - 0.45f * percussion);
     }
-    if (target < guard) {
+    if (gate > 0.5f && target < guard) {
       target = guard;
     }
     if ((preserve <= 0.0f || gate > 0.5f) && dsp->transient_hold > 0 &&
@@ -485,14 +505,20 @@ void process_hop(safi_dsp* dsp) {
     if (target < music_floor) {
       target = music_floor;
     }
+    if (gate > 0.5f) {
+      const float likeness = 0.7f * dsp->mod_mask[k] + 0.3f * harm;
+      const float protect =
+          gate * safi::speech_protect_weight(hz) * likeness;
+      target += (1.0f - target) * protect;
+    }
     float smoothed = dsp->mask_smooth[k];
     if (target > smoothed) {
       smoothed = dsp->smooth_up * smoothed + (1.0f - dsp->smooth_up) * target;
     } else {
       smoothed = dsp->smooth_down * smoothed + (1.0f - dsp->smooth_down) * target;
     }
-    if (dsp->transient_hold > 0 && k >= transient_low && k <= transient_high &&
-        harm > 0.4f && smoothed < 0.7f) {
+    if (gate > 0.5f && dsp->transient_hold > 0 && k >= transient_low &&
+        k <= transient_high && harm > 0.4f && smoothed < 0.7f) {
       smoothed = 0.7f;
     }
     dsp->mask_smooth[k] = smoothed;
@@ -507,7 +533,10 @@ void process_hop(safi_dsp* dsp) {
 
     /* Side: same Wiener suppression against the side band's own music bed. */
     const float side_mag = dsp->mag_side[k];
-    const float bs = dsp->bg_side[k];
+    float bs = dsp->bg_side[k];
+    if (preserve <= 0.0f && gate < 0.5f) {
+      bs = std::fmax(bs, 0.6f * dsp->peak_side[k]);
+    }
     float side_target = 1.0f;
     if (bs > safi::kEps) {
       const float gbs = gamma_side * bs;
@@ -517,7 +546,7 @@ void process_hop(safi_dsp* dsp) {
     if (preserve <= 0.0f || gate > 0.5f) {
       side_target *= (1.0f - 0.45f * percussion);
     }
-    if (side_target < 0.3f * guard) {
+    if (gate > 0.5f && side_target < 0.3f * guard) {
       side_target = 0.3f * guard;
     }
     if ((preserve <= 0.0f || gate > 0.5f) && dsp->transient_hold > 0 &&
@@ -531,6 +560,12 @@ void process_hop(safi_dsp* dsp) {
     if (side_target < music_floor) {
       side_target = music_floor;
     }
+    if (gate > 0.5f) {
+      const float likeness = 0.7f * dsp->mod_mask[k] + 0.3f * harm;
+      const float protect =
+          gate * safi::speech_protect_weight(hz) * likeness;
+      side_target += (1.0f - side_target) * protect;
+    }
     float side_smoothed = dsp->mask_side[k];
     if (side_target > side_smoothed) {
       side_smoothed =
@@ -539,8 +574,8 @@ void process_hop(safi_dsp* dsp) {
       side_smoothed =
           dsp->smooth_down * side_smoothed + (1.0f - dsp->smooth_down) * side_target;
     }
-    if (dsp->transient_hold > 0 && k >= transient_low && k <= transient_high &&
-        harm > 0.4f && side_smoothed < 0.7f) {
+    if (gate > 0.5f && dsp->transient_hold > 0 && k >= transient_low &&
+        k <= transient_high && harm > 0.4f && side_smoothed < 0.7f) {
       side_smoothed = 0.7f;
     }
     dsp->mask_side[k] = side_smoothed;
@@ -579,7 +614,7 @@ void process_hop(safi_dsp* dsp) {
   if (dsp->music_preserve > 0.0f && gate < 0.5f) {
     target_makeup = 1.0f;
   } else if (speech_out_energy > 1e-9f) {
-    const float makeup_cap = dsp->music_preserve > 0.0f ? 1.4f : 2.5f;
+    const float makeup_cap = dsp->music_preserve > 0.0f ? 1.4f : 1.25f;
     target_makeup = safi::clampf(
         std::sqrt(speech_in_energy / speech_out_energy), 1.0f, makeup_cap);
   }
@@ -733,6 +768,8 @@ safi_dsp_t* safi_dsp_create(int32_t sample_rate, int32_t channels) {
   dsp->bg_side = alloc_floats(safi::kBins);
   dsp->scratch_bg = alloc_floats(safi::kBgLen);
   dsp->mask_side = alloc_floats(safi::kBins);
+  dsp->peak_mid = alloc_floats(safi::kBins);
+  dsp->peak_side = alloc_floats(safi::kBins);
 
   if (dsp->in_hop == nullptr || dsp->raw_hop == nullptr ||
       dsp->raw_hist == nullptr || dsp->out_queue == nullptr ||
@@ -746,7 +783,8 @@ safi_dsp_t* safi_dsp_create(int32_t sample_rate, int32_t channels) {
       dsp->mag_side == nullptr ||
       dsp->bg_ring_mid == nullptr || dsp->bg_ring_side == nullptr ||
       dsp->bg_mid == nullptr || dsp->bg_side == nullptr ||
-      dsp->scratch_bg == nullptr || dsp->mask_side == nullptr) {
+      dsp->scratch_bg == nullptr || dsp->mask_side == nullptr ||
+      dsp->peak_mid == nullptr || dsp->peak_side == nullptr) {
     release(dsp);
     return nullptr;
   }
@@ -756,6 +794,7 @@ safi_dsp_t* safi_dsp_create(int32_t sample_rate, int32_t channels) {
   dsp->smooth_up = safi::one_pole_coeff(hop_seconds, 0.012f);
   dsp->smooth_down = safi::one_pole_coeff(hop_seconds, 0.180f);
   dsp->music_coeff = safi::one_pole_coeff(hop_seconds, 0.080f);
+  dsp->peak_decay = safi::one_pole_coeff(hop_seconds, 0.600f);
   dsp->dc_coeff = safi::dc_blocker_coeff(static_cast<float>(sample_rate), 90.0f);
 
   reset_state(dsp);
