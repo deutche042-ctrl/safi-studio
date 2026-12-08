@@ -185,6 +185,32 @@ inline float music_gamma(float hz, float scale) noexcept {
   return scaled < 0.5f ? 0.5f : (scaled > 8.0f ? 8.0f : scaled);
 }
 
+/*
+ * Speech-protection shape by frequency (0..1). A voice is kept most in the
+ * vowel band and the consonant region; bass, air and sub-band rumble are left
+ * to the music mask.
+ */
+inline float speech_protect_weight(float hz) noexcept {
+  constexpr float kPoints[8] = {0.0f,   120.0f, 300.0f, 800.0f,
+                                2500.0f, 4000.0f, 6000.0f, 8000.0f};
+  constexpr float kWeights[8] = {0.05f, 0.10f, 0.35f, 0.70f,
+                                 0.75f, 0.65f, 0.55f, 0.45f};
+  float w = 0.20f;
+  if (hz <= kPoints[0]) {
+    w = kWeights[0];
+  } else if (hz <= kPoints[7]) {
+    for (int i = 1; i < 8; ++i) {
+      if (hz <= kPoints[i]) {
+        const float span = kPoints[i] - kPoints[i - 1];
+        const float t = span > 0.0f ? (hz - kPoints[i - 1]) / span : 0.0f;
+        w = kWeights[i - 1] + t * (kWeights[i] - kWeights[i - 1]);
+        break;
+      }
+    }
+  }
+  return w;
+}
+
 /* Percussive-removal weight: drums dominate low/mid, less so up high. */
 inline float percussive_weight(float hz) noexcept {
   constexpr float kPoints[7] = {0.0f, 300.0f, 800.0f, 2000.0f,
